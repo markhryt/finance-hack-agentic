@@ -97,15 +97,46 @@ Measured by p2 on our real team disk (`aws-us-east-1`) from a Coder workspace, o
                                                            │      rewind branch
 ```
 
-### The agents (Claude proposes, code decides)
+### The agents: they do the work, code keeps them honest
 
-A red-team agent writes the follow-up attacks. A defense agent works in a War Room, testing its own drafts in the
-simulator before it submits three plans; code clamps them and the Honesty Gate refuses any that overpromise. With
-`COMMANDER=on`, an incident-commander agent runs the whole response itself, within guardrails the server enforces. The vetted plans run as real futures next to the playbook, and code picks
-the winner from the measured results. The bank applies exactly that plan and signs its statement (Ed25519), and three
-depositor agents decide through an MCP "Bank Door" whether to withdraw. Every LLM call goes through the Claude Code
-harness (`claude -p` with a JSON schema), and everything falls back to the playbook. Details, evals and findings:
-[`docs/AGENTIC.md`](docs/AGENTIC.md).
+Eight Claude agents in six roles work every incident, each with its own tools. None of them can touch the bank directly: every
+action goes through code that checks it. `npm run agents` in `server/` turns them all on.
+
+| Agent | What it does, with what tools | What code still decides |
+|---|---|---|
+| **Red team** | Writes the follow-up attacks the futures (and, with copycats on, the live feed) will face | Moderation; same attacks for every plan |
+| **Investigator** | Digs through the feed: who read what, the poster's history, whether the claimed outlet said it, known hoaxes | The origin must be a real post; flags disagreement with the trust score |
+| **Defense agent** | Works in the War Room: tests each draft in the real simulator in all 4 futures, revises, submits its best 3 | Clamps every number; the Honesty Gate refuses overpromises; the real futures pick the winner |
+| **Incident commander** | Runs the response itself: watches the incident, waits for the plans, fires the beats, says why on screen | Only 4 beats, once each, in order; never with RUN off; reset and rewind stay human |
+| **3 depositor agents** | Decide whether to withdraw, through an MCP "Bank Door": news, account, signed statement, withdraw | The Brake applies to their withdrawals like anyone's |
+| **Incident reporter** | Writes the report and one lesson for next time; the lesson goes into the defense agent's memory | Every number must match the incident's facts, or a template is used |
+
+**One hands-off run (real Claude, nobody at the controls after the headline):**
+
+```
+  0.0 s  fake headline lands
+  5 s    investigator starts: list_posts → who_read → poster_history → search_hoaxes → check_source
+  7 s    defense agent enters the War Room; first look: no red-team or investigator findings yet
+ 10 s    red team's first copycat hits the live feed ("…seizure planned Friday…")
+ 12.6 s  investigator: started by @newsflash_24, likely fake (88%): "Reuters' only post says liquidity is normal"
+ 16.6 s  defense agent looks again: red-team headlines and investigator findings are in; keeps testing
+ 26 s    defense agent submits 3 plans, each citing its tests ("4/4, kept 95% vs the playbook's 94%")
+ 28 s    commander: run_futures: "24 in line, cash down to 73%, trust score 14 (likely fake)"
+ 30-33 s commander: BLOCKED stamp → apply the futures' winner → Archil diff, each with its reason on screen
+ 35 s    depositor agents verify the bank's signed statement and stay
+ 51 s    incident report: written by Claude, every number fact-checked; the lesson saved to memory
+```
+
+**Measured, not claimed** (details in [`docs/AGENTIC.md`](docs/AGENTIC.md)):
+- The defense agent's plans beat the bank's playbook in every eval incident (95-96% of the bank kept vs 88-95%).
+- The War Room's tested plans beat its own one-shot answers 3/3, by about 1 point, at 3x the cost. The real gain is
+  that every plan is backed by a measured test, and the agent adapts when the rules change.
+- The Honesty Gate refused every overpromising plan, and the eval caught and fixed two gaps in it.
+- The Claude depositor agents never stampede on a lie, even with $400k uninsured. They also never leave a real
+  run in time: they judge the rumor, not the run. That gap is why a bank needs RUN.
+
+Every LLM call goes through the Claude Code harness (`claude -p`, JSON schema, MCP tools), with a dollar cap per
+call, and every agent falls back to the playbook when it is off, slow or wrong.
 
 ---
 
