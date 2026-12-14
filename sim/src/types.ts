@@ -188,6 +188,8 @@ export interface FastRunResult {
   finalCashPct: number;
   /** Cash + other assets - Fed loans at the end, as a percent of the same before the move. Fire sales and payouts lower it; loans don't raise it. */
   keptPct: number;
+  /** One year of extra interest the plan's rate rise promises on the deposits left (already taken out of keptPct). */
+  extraInterest: number;
   withdrawalsTotal: number;
   /** Same as `finalCash`: cash left in the bank at the end of the run. */
   cashLeft: number;

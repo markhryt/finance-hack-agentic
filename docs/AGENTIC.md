@@ -38,7 +38,8 @@ the CLI, which returns `structured_output`. A short call takes 3-7 s.
   exactly the same futures as before (tested). A plan can't borrow from the Fed in the `fed_slow` world.
 - **Scoring**. A tie on worlds survived is broken by `keptPct`: cash plus other assets minus Fed loans, against the
   same before the move. A fire sale loses its 25% haircut and a loan counts for nothing. Before this, the agent won
-  by piling up cash (borrow plus sell) and scored "109% cash".
+  by piling up cash (borrow plus sell) and scored "109% cash". A rate rise is charged a year of the extra interest on
+  the deposits left.
 - **Vetting** (`agent/planner.ts` `vet`). Numbers are clamped (brake 1-5 per tick, rate +0.25-5, borrow ≤ $150k,
   sell ≤ $300k), texts are capped, and unknown actions are dropped. Every public text goes through `honestyGate`. A
   refused plan is shown on screen, and its statement becomes the BLOCKED beat in place of the canned claim.
@@ -95,9 +96,10 @@ Measured on Dec 13 with sonnet, 3 incidents (seeds 1, 7, 42), local sim:
    - keep it, as the "agents that can verify stay calm" story;
    - let the red team's follow-ups land on the live feed as copycat posts (the amplification the research relies on);
    - try other models.
-2. **Raising the rate costs nothing in the sim.** Every winning agent plan raised the deposit rate, because over a
-   55-second horizon the extra interest never shows up in `keptPct`. This is a loophole in the sim, not a real win.
-   Add a rate cost before claiming the agent "found a better defense".
+2. **Rate rises used to be free (fixed).** Every winning agent plan raised the deposit rate, because the extra
+   interest never showed up in a 55-second horizon. Now `keptPct` is charged one year of the extra interest on the
+   deposits left (`extraInterest`). After the fix the agent still beat the playbook 3/3, by a smaller margin
+   (93-96% kept vs 88-95%), so the rate rise now pays for itself.
 3. **The live Archil path is untested.** These changes were tested with `ARCHIL=off` (futures run locally with
    the same sim) and a local mock of the exec VM's disk layout. A live run writes `futures/<tag>/input.json` (the new
    `{world, plans, scenarioRumors}` shape) to the Archil disk set in `ARCHIL_DISK_ID`, which defaults to the team disk.

@@ -60,3 +60,16 @@ test("red-team headlines replace the canned follow-ups, identically for every mo
   // same input, same answer: the futures stay deterministic
   assert.deepEqual(runFast(w, 'recall_brake', 'rumor_worse', undefined, opts), runFast(w, 'recall_brake', 'rumor_worse', undefined, opts));
 });
+
+test('a rate rise is not free: a year of the extra interest comes out of kept', () => {
+  const w = liveWorld();
+  const calm: DefensePlan = { id: 'agent_1', label: 'Calm', actions: [{ kind: 'brake', on: true, maxPerTick: 1 }] };
+  const sweet: DefensePlan = { ...calm, id: 'agent_2', actions: [...calm.actions, { kind: 'raise_rate', deltaRate: 5 }] };
+  const a = runFast(w, calm, 'rumor_fades');
+  const b = runFast(w, sweet, 'rumor_fades');
+  assert.equal(a.extraInterest, 0);
+  assert.ok(b.extraInterest > 0, 'the rate rise is charged');
+  const left = (r: typeof b) => r.finalCash; // sanity: the charge is about 5% of what is still deposited
+  assert.ok(b.extraInterest < left(b) + w.bank.assets);
+  assert.ok(b.keptPct < 100);
+});

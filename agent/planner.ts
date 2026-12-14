@@ -54,7 +54,8 @@ Actions you can use (all instant):
                     credibility rises. Set recallFollowups=true to also recall each NEW fake headline within 0.5 s.
   message {text}: a public statement. An honest one raises credibility a little. An overpromise ("all deposits
                   guaranteed", "zero risk") calms people briefly, then collapses trust and causes a worse run.
-  raise_rate {deltaRate 0.25-5}: raise the deposit rate by that many points.
+  raise_rate {deltaRate 0.25-5}: raise the deposit rate by that many points. Calms people over time, but it is a
+                  promise: a year of the extra interest on the deposits left is charged against what the bank keeps.
   borrow_fed {amount <= 150000}: discount-window loan, cash now. Not available in the fed_slow world.
   sell_assets {amount <= 300000}: fire sale at a 25% haircut.
 

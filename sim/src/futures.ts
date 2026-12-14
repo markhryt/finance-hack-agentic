@@ -199,6 +199,12 @@ export function runFast(
   // to zero (it must be repaid), and every payout shrinks it. `keptPct` at the end is the share of this still there.
   const worth = (s: WorldState) => s.bank.cash + s.bank.assets - s.bank.fedBorrowed;
   const worthBefore = worth(state) || 1;
+  // A rate rise is a promise to pay more interest. The 55-second horizon never sees that bill, so charge it up front:
+  // one year of the extra interest on the deposits still at the bank at the end. Without this, raising the rate is free.
+  const rateBefore = state.bank.rate;
+  const rateCost = (s: WorldState) =>
+    (Math.max(0, s.bank.rate - rateBefore) / 100) *
+    s.depositors.filter((d) => d.status !== 'gone').reduce((a, d) => a + d.balance, 0);
 
   // Apply the candidate plan (instant: no clock movement)
   // In the fed_slow world the Fed is not lending yet: a plan's own borrow_fed gets nothing there either.
@@ -283,7 +289,8 @@ export function runFast(
   }
 
   const finalCashPct = Math.round((state.bank.cash / state.bank.startCash) * 100);
-  const keptPct = Math.round((worth(state) / worthBefore) * 100);
+  const extraInterest = Math.round(rateCost(state));
+  const keptPct = Math.round(((worth(state) - extraInterest) / worthBefore) * 100);
   const panickedEndCount = state.depositors.filter(
     (d) => d.status === 'queued' || (d.status !== 'gone' && d.fear >= 0.7)
   ).length;
@@ -301,6 +308,7 @@ export function runFast(
     curve,
     finalCashPct,
     keptPct,
+    extraInterest,
     withdrawalsTotal: state.withdrawalsTotal,
     fedBorrowed: state.bank.fedBorrowed,
     panickedEndCount,
