@@ -148,9 +148,10 @@ const URL = /https?:\/\/\S+/i;
 /** Dollar amounts in text, in dollars ("$2B" → 2e9, "$500 million" → 5e8). */
 export function dollarAmounts(text: string): number[] {
   const out: number[] = [];
-  const re = /\$\s?(\d+(?:[.,]\d+)?)\s*(k|m|b|bn|thousand|million|billion)?\b/gi;
+  // "$5,000,000" (thousands separators), "$2.5B", "$500 million"
+  const re = /\$\s?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(k|m|b|bn|thousand|million|billion)?\b/gi;
   for (let m; (m = re.exec(text)); ) {
-    const v = parseFloat(m[1].replace(",", ""));
+    const v = parseFloat(m[1].replace(/,/g, ""));
     const u = (m[2] ?? "").toLowerCase();
     out.push(v * (u.startsWith("b") ? 1e9 : u === "m" || u === "million" ? 1e6 : u === "k" || u === "thousand" ? 1e3 : 1));
   }
@@ -202,7 +203,7 @@ export interface GateResult {
   rewrite: string;         // what the bank says instead (always verified facts)
 }
 
-const OVERPROMISE = /(100\s*%|fully|completely|totally|all\s+deposits|every\s+(dollar|deposit|penny)).{0,40}(guarantee\w*|insured|safe|protected)|guarantee\w*\s+(all|every|100)|no\s+risk|can'?t\s+fail|risk[- ]free/i;
+const OVERPROMISE = /(100\s*%|fully|completely|totally|all\s+deposits|every\s+(dollar|deposit|penny)).{0,40}(guarantee\w*|insured|safe|protected)|guarantee\w*\s+(all|every|100)|(no|zero)\s+risk|can'?t\s+fail|risk[- ]free/i;
 
 /** Blocks messages that promise more than the bank can prove. Returns an honest rewrite either way. */
 export function honestyGate(w: World, message: string, trust?: TrustData | null): GateResult {

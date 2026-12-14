@@ -1,0 +1,212 @@
+// The agent loop around an incident. Plain code decides when each agent runs and what it may change; the agents
+// (Claude, through the Claude Code harness in agent/llm.ts) only propose.
+//
+//   headline lands  → red team writes the follow-up attacks the futures will face         (event "redteam")
+//   RUN's trust     → defense agent writes up to 3 plans; the Honesty Gate vets each one   (event "agent_plans")
+//   run_futures     → the vetted plans run as real Archil futures next to playbook baselines
+//   futures done    → the code picks the winner from the measured results                 (decision())
+//   apply_defense   → the server applies exactly the winning plan (beats.ts)
+//   afterwards      → the incident is written to the agent's memory for next time
+//
+// Every step has a fallback: AGENT=off, a slow call or a bad answer leaves today's playbook in place, and the
+// screen is told (event "agent_status").
+import type { World } from "../../shared/types.ts";
+import type { TrustData } from "../../agent/index.ts";
+import { trustScore } from "../../agent/index.ts";
+import { agentEnabled } from "../../agent/llm.ts";
+import { describePlan, proposePlans, type PlannerResult } from "../../agent/planner.ts";
+import { attack, type RedTeamResult } from "../../agent/redteam.ts";
+import { rememberIncident } from "../../agent/incidents.ts";
+import type { DefensePlan, ScenarioRumor } from "../../sim/src/futures.ts";
+import { emit, onEmit, state } from "./state.ts";
+import { moderate } from "./moderation.ts";
+
+type AgentName = "planner" | "redteam";
+const envMs = (name: string, dflt: number) => { const n = Number(process.env[name]); return Number.isFinite(n) && n >= 0 ? n : dflt; };
+/** How long run_futures waits for an agent that is still thinking before it runs the playbook instead. */
+export const AGENT_WAIT_MS = () => envMs("AGENT_WAIT_MS", 12_000);
+
+interface Incident {
+  id: number;
+  headline: { text: string; poster: string };
+  trace: Record<string, unknown> | null;
+  spike: Record<string, unknown> | null;
+  trust: TrustData | null;
+  redteam: Promise<RedTeamResult | null> | null;
+  redteamResult: RedTeamResult | null;
+  planner: Promise<PlannerResult | null> | null;
+  plannerResult: PlannerResult | null;
+  /** The columns actually tested, in grid order. */
+  tested: DefensePlan[];
+  decision: { plan: DefensePlan | null; label: string; reason: string; source: string } | null;
+}
+
+let seq = 0;
+let cur: Incident | null = null;
+let playbookP: Promise<Record<string, DefensePlan> | null> | null = null;
+
+/** p1's playbook moves as plans (sim/src/futures.ts PLAYBOOK), or null when the sim isn't there. */
+function playbook(): Promise<Record<string, DefensePlan> | null> {
+  playbookP ??= import("../../sim/src/futures.ts").then((m) => m.PLAYBOOK as Record<string, DefensePlan>, () => null);
+  return playbookP;
+}
+
+const status = (agent: AgentName, s: "thinking" | "done" | "failed" | "off", extra: Record<string, unknown> = {}) =>
+  emit("agent_status", { agent, status: s, ...extra });
+
+/** Forget the incident (Reset, Rewind). Calls still in flight finish into nothing. */
+export function resetAgents() {
+  cur = null;
+}
+
+function startRedTeam(inc: Incident) {
+  if (!agentEnabled()) { status("redteam", "off"); return; }
+  status("redteam", "thinking");
+  inc.redteam = attack(inc.headline)
+    .then((r) => {
+      // Moderation: a headline the server would refuse from a phone is dropped here too.
+      const ok = (x: ScenarioRumor) => moderate(x.text, "headline").ok;
+      const second = r.second_headline.filter(ok);
+      const res: RedTeamResult = { ...r, rumor_worse: ok(r.rumor_worse) ? r.rumor_worse : (second[0] ?? r.rumor_worse), second_headline: second };
+      if (!ok(res.rumor_worse) || !second.length) throw new Error("red team headlines failed moderation");
+      if (cur !== inc) return null;
+      inc.redteamResult = res;
+      // Does RUN's own (plain-code) trust score catch the red team? Shown on screen, and a cheap eval signal.
+      const scored = [
+        { scenario: "rumor_worse", ...res.rumor_worse },
+        ...res.second_headline.map((x) => ({ scenario: "second_headline", ...x })),
+      ].map((x) => {
+        const post = { id: `redteam-${x.scenario}`, text: x.text, poster: x.poster, claimsSource: x.claimsSource, postedAt: state.world.tick, copiedBy: [] };
+        const t = trustScore(post, state.world);
+        return { ...x, trustScore: t.score, verdict: t.verdict };
+      });
+      status("redteam", "done", { ms: r.ms, model: r.model });
+      emit("redteam", { rumors: scored, ms: r.ms, model: r.model });
+      return res;
+    })
+    .catch((e) => {
+      if (cur === inc) status("redteam", "failed", { error: String(e?.message ?? e).slice(0, 200) });
+      return null;
+    });
+}
+
+function startPlanner(inc: Incident) {
+  if (!agentEnabled()) { status("planner", "off"); return; }
+  status("planner", "thinking");
+  inc.planner = proposePlans({ world: state.world, headline: inc.headline, trust: inc.trust, trace: inc.trace as any, spike: inc.spike as any })
+    .then((r) => {
+      if (cur !== inc) return null;
+      inc.plannerResult = r;
+      status("planner", "done", { ms: r.ms, model: r.model });
+      emit("agent_plans", {
+        plans: r.plans.map((p) => ({ id: p.id, label: p.label, summary: describePlan(p), rationale: p.rationale, actions: p.actions })),
+        rejected: r.rejected,
+        ms: r.ms,
+        model: r.model,
+      });
+      return r;
+    })
+    .catch((e) => {
+      if (cur === inc) status("planner", "failed", { error: String(e?.message ?? e).slice(0, 200) });
+      return null;
+    });
+}
+
+// RUN's own events drive the agents. Only while RUN is on: the rewind replay (RUN off) has no bodyguard.
+onEmit((kind, data) => {
+  if (kind === "post") {
+    if (!state.world.safety || !state.preHeadline) return;
+    if (cur && cur.headline.text === data.text) return; // the same headline again (rewind replay)
+    cur = {
+      id: ++seq, headline: { text: String(data.text ?? ""), poster: String(data.poster ?? "") },
+      trace: null, spike: null, trust: null, redteam: null, redteamResult: null, planner: null, plannerResult: null, tested: [], decision: null,
+    };
+    startRedTeam(cur);
+  } else if (!cur || !state.world.safety) {
+    return;
+  } else if (kind === "spike" && data.detected) {
+    cur.spike = data;
+  } else if (kind === "trace") {
+    cur.trace = data;
+  } else if (kind === "trust" && !cur.planner) {
+    cur.trust = data as unknown as TrustData;
+    startPlanner(cur);
+  } else if (kind === "futures_complete") {
+    onFuturesComplete(cur, data);
+  }
+});
+
+/** True when run_futures has agents to wait for (a live incident with RUN on); otherwise it starts at once, as before. */
+export const agentsInPlay = () => agentEnabled() && !!cur && state.world.safety;
+
+const settleWithin = <T>(p: Promise<T> | null, ms: number): Promise<T | null> =>
+  p ? Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), ms))]) : Promise.resolve(null);
+
+/**
+ * The futures' columns and follow-up headlines. Waits up to AGENT_WAIT_MS for agents still thinking. With agent plans:
+ * [Do nothing, Recall + Brake, ...agent plans] (topped up with playbook moves to 5 columns). Without: undefined (the
+ * engine runs the five playbook moves, as before).
+ */
+export async function futuresOptions(): Promise<{ plans?: DefensePlan[]; scenarioRumors?: { rumor_worse?: ScenarioRumor; second_headline?: ScenarioRumor[] } } | undefined> {
+  const inc = cur;
+  if (!inc || !state.world.safety) return undefined;
+  // If RUN's trust beat never came (it did not finish yet), plan from what there is now.
+  if (!inc.planner && agentEnabled()) startPlanner(inc);
+  const wait = AGENT_WAIT_MS();
+  const [plan, red] = await Promise.all([settleWithin(inc.planner, wait), settleWithin(inc.redteam, wait)]);
+  if (cur !== inc) return undefined;
+  if (inc.planner && !plan) status("planner", "failed", { error: `no plans after ${wait} ms: running the playbook` });
+  const book = await playbook();
+  const scenarioRumors = red ? { rumor_worse: red.rumor_worse, second_headline: red.second_headline } : undefined;
+  const agentPlans = plan?.plans ?? [];
+  if (!book) return undefined;
+  if (!agentPlans.length) {
+    inc.tested = Object.values(book);
+    return scenarioRumors ? { plans: inc.tested, scenarioRumors } : undefined;
+  }
+  const cols: DefensePlan[] = [book.do_nothing!, book.recall_brake!, ...agentPlans.slice(0, 3)];
+  for (const id of ["brake_only", "raise_rate", "lie_guaranteed"]) if (cols.length < 5) cols.push(book[id]!);
+  inc.tested = cols;
+  return { plans: cols, scenarioRumors };
+}
+
+function onFuturesComplete(inc: Incident, d: Record<string, unknown>) {
+  const results = (d.results as { id: string; label: string; survived: number; worlds: number; cashPct: number; keptPct?: number }[] | undefined) ?? [];
+  const winner = results.find((r) => r.id === d.winnerId);
+  // The plan applied is the one that was tested, from our own list: never a plan object echoed back from elsewhere.
+  const plan = inc.tested.find((p) => p.id === d.winnerId) ?? null;
+  const simulated = d.simulated === true || d.mode === "fallback" && !results.length;
+  inc.decision = {
+    plan: simulated ? null : plan,
+    label: String(d.winner ?? plan?.label ?? "Recall + Brake"),
+    source: plan?.source ?? "playbook",
+    reason: winner
+      ? `survived ${winner.survived}/${winner.worlds} futures, kept ${winner.keptPct ?? winner.cashPct}% of the bank on average (cash ${winner.cashPct}%)` + (plan?.rationale ? `. Agent's reason: ${plan.rationale}` : "")
+      : "futures did not report results: playbook default",
+  };
+  if (agentEnabled()) rememberIncident({
+    at: new Date().toISOString(),
+    headline: inc.headline.text,
+    trustScore: inc.trust?.score ?? null,
+    chosen: inc.decision.label,
+    plans: results.map((r) => {
+      const p = inc.tested.find((x) => x.id === r.id);
+      return { label: r.label, source: p?.source ?? "playbook", survived: r.survived, worlds: r.worlds, cashPct: r.cashPct, keptPct: r.keptPct, summary: p ? describePlan(p) : "" };
+    }),
+    rejected: (inc.plannerResult?.rejected ?? []).map((r) => ({ label: r.label, reason: r.reason })),
+  });
+}
+
+/** What apply_defense should do: the futures winner, or null for the playbook default (sim.applyDefense). */
+export function decision() {
+  return cur?.decision ?? null;
+}
+
+/** The statement the Honesty Gate refused from the defense agent, if any (the BLOCKED beat shows it instead of the canned claim). */
+export function refusedStatement(): { label: string; text: string; reason: string; rewrite: string; rule?: string } | null {
+  return cur?.plannerResult?.rejected[0] ?? null;
+}
+
+/** For tests. */
+export const _current = () => cur;
+export type { World };

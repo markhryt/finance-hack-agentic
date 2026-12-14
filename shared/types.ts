@@ -90,15 +90,17 @@ export interface SpikeEventData { phase?: World["phase"]; withdrawalRatio?: numb
 export interface RecallData { passHolders: number; count?: number }
 export interface BlockedData { claim: string; reason: string; draft?: string; rewritten?: string; rewrite?: string; rule?: string; trustScore?: number }
 export interface WithdrawalData { id: string; name: string; amount: number }
-export interface FutureCell { index: number; move: string; moveId: string; world: number; scenario: string }
+export interface FutureCell { index: number; move: string; moveId: string; world: number; scenario: string; source?: string }
 export interface FuturesStartData { total: number; cells?: FutureCell[]; mode: ArchilTelemetry["mode"] }
 export interface FutureDoneData extends Partial<FutureCell> {
   index: number; move: string; world: number; ms: number; survived: boolean;
-  cashLeftPct?: number; failedAtTick?: number | null; wallMs?: number; error?: string; mode: ArchilTelemetry["mode"];
+  cashLeftPct?: number; keptPct?: number; failedAtTick?: number | null; wallMs?: number; error?: string; mode: ArchilTelemetry["mode"];
 }
 export interface FuturesCompleteData {
   winner: string; winnerId?: string; survivedByMove?: Record<string, number>;
   medianMs: number; p95Ms: number; totalMs?: number; ok?: number; mode: ArchilTelemetry["mode"];
+  results?: { id: string; label: string; survived: number; worlds: number; cashPct: number; keptPct?: number }[];
+  winnerPlan?: unknown | null; winnerSurvived?: number;
 }
 // `trace`: Patient Zero. `links` are the red outbreak lines (depositor -> post they read, or depositor -> friend who did).
 export interface TraceData {

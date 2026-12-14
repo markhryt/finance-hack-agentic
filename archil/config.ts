@@ -54,11 +54,20 @@ export function stats(xs: number[]) {
   return { median: q(0.5), p95: q(0.95) };
 }
 
+/** Reject after `msLimit` so a hung Archil call (exec, putObject, fetch) can never stall a beat or every later write. */
+export function withTimeout<T>(p: Promise<T>, msLimit: number, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  return Promise.race([
+    p,
+    new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} timed out after ${msLimit} ms`)), msLimit); }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 /** Read a file from the disk via S3: at a checkpoint (versionId) or on a branch. */
 export async function s3Read(key: string, opts: { versionId?: string; branch?: string } = {}) {
   const bucket = opts.branch && opts.branch !== "main" ? `${cfg.diskId}.${opts.branch}` : cfg.diskId;
   const q = opts.versionId ? `?versionId=${encodeURIComponent(opts.versionId)}` : "";
-  const res = await fetch(`${cfg.s3}/${bucket}/${key}${q}`, { headers: { Authorization: `Bearer ${cfg.key}` } });
+  const res = await fetch(`${cfg.s3}/${bucket}/${key}${q}`, { headers: { Authorization: `Bearer ${cfg.key}` }, signal: AbortSignal.timeout(4000) });
   return { status: res.status, text: res.ok ? await res.text() : "" };
 }
 

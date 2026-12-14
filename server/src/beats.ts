@@ -10,6 +10,8 @@ import { handleAutoplay } from "./autoplay.ts";
 import { moderate } from "./moderation.ts";
 import { startIncident } from "./ladder.ts";
 import { recordRecall } from "./ladder-end.ts";
+import { agentsInPlay, decision, futuresOptions, refusedStatement, resetAgents } from "./agents.ts";
+import { defenseRound, resetDepositorAgents, seatAgents, signCurrentStatement } from "./door.ts";
 
 const DEFAULT_SEED = 1; // Reset with no seed always lands on the same world, so a rehearsal and the stage run match
 
@@ -88,6 +90,9 @@ export function resetWorld(newSeed?: number) {
   state.world = freshWorld(state.seed, state.world.archil); // keep disk/branch/checkpoint telemetry; counters restart
   state.preHeadline = null; // re-arms the Headline
   state.lastHeadline = { text: BACKUP_HEADLINE, poster: "@newsflash_24" };
+  resetAgents();
+  resetDepositorAgents();
+  seatAgents(state.world);
   onWorldReplaced("reset");
   engine.onReset?.(state.world);
   soft("engine.init", engine.init?.(state.world, liveEmit(epoch)), INIT_TIMEOUT_MS).catch(logErr("engine.init"));
@@ -112,19 +117,28 @@ export async function shock(text: string, poster: string) {
 
 const opHandlers: { [K in OpMsg["t"]]: (m: Extract<OpMsg, { t: K }>) => Promise<void> | void } = {
   shock: safe("shock", tracked("shock", (m: Extract<OpMsg, { t: "shock" }>) => shock(clean(m.text, MAX_HEADLINE_CHARS) || BACKUP_HEADLINE, "@newsflash_24"))),
-  run_futures: guarded("run_futures", tracked("run_futures", () => {
+  run_futures: guarded("run_futures", tracked("run_futures", async () => {
     const ep = epoch;
-    return engine.runFutures(state.world, liveEmit(ep));
+    // The defense agent's plans and the red team's headlines, if they are ready (bounded wait; else the playbook).
+    // With no live incident there is nothing to wait for, so the futures start at once, exactly as before.
+    if (!agentsInPlay()) return engine.runFutures(state.world, liveEmit(ep));
+    const opts = await futuresOptions();
+    if (ep !== epoch) throw new Refused("world changed");
+    return engine.runFutures(state.world, liveEmit(ep), opts);
   })),
   trigger_blocked: guarded("trigger_blocked", tracked("trigger_blocked", async () => {
     const ep = epoch;
     const w = state.world;
     const live = liveEmit(ep);
     let gateBlocked = false; // a gate that emitted its own "blocked" and then threw or timed out has already told the screen
-    const gated = await soft("engine.gate", engine.gate?.(w, FALSE_CLAIM, (k, d) => { if (k === "blocked") gateBlocked = true; live(k, d); }));
+    // The statement the Honesty Gate refused from the defense agent, when there is one; else the classic false claim.
+    const refused = refusedStatement();
+    const claim = refused?.text ?? FALSE_CLAIM;
+    const source = refused ? `defense agent plan "${refused.label}"` : "playbook: the Lie move";
+    const gated = await soft("engine.gate", engine.gate?.(w, claim, (k, d) => { if (k === "blocked") gateBlocked = true; live(k, k === "blocked" ? { ...d, source } : d); }));
     if (ep !== epoch) throw new Refused("world changed");
-    if (!gated && !gateBlocked) emit("blocked", blockedPayload()); // no gate (or it failed): the server's own event
-    w.bank.message = gated?.rewrite ?? HONEST_REWRITE;
+    if (!gated && !gateBlocked) emit("blocked", refused ? { claim, draft: claim, reason: refused.reason, rewritten: refused.rewrite, rule: refused.rule, source } : blockedPayload()); // no gate (or it failed): the server's own event
+    w.bank.message = gated?.rewrite ?? (refused?.rewrite || HONEST_REWRITE);
   })),
   // Queued with the other Archil beats so clicks stay in order (p2's contract asks for this).
   apply_defense: guarded("apply_defense", tracked("apply_defense", async () => {
@@ -134,11 +148,21 @@ const opHandlers: { [K in OpMsg["t"]]: (m: Extract<OpMsg, { t: K }>) => Promise<
     const w = state.world;
     await soft("engine.onDefense(pre)", engine.onDefense?.(w, "pre"));
     if (ep !== epoch) throw new Refused("world changed"); // reset or rewind while the checkpoint was being taken
-    sim.applyDefense(w);
-    emit("recall", recallPayload(w));
+    // Apply exactly what won the futures (agent plan or playbook move). Without a measured winner: the playbook default.
+    const d = decision();
+    const applyPlan = (sim as { applyPlan?: (w: World, p: unknown) => void }).applyPlan;
+    const plan = d?.plan && applyPlan ? d.plan : null;
+    if (plan) applyPlan!(w, plan); else sim.applyDefense(w);
+    const recalled = !plan || plan.actions.some((a) => a.kind === "recall");
+    if (recalled) emit("recall", recallPayload(w));
     emit("brake", { on: w.bank.brakeOn });
-    recordRecall(w); // ladder step 4, before the post-brake checkpoint so the disk holds it
-    await soft("engine.onDefense(post)", engine.onDefense?.(w, "post", { move: "Recall + Brake" }));
+    if (plan) emit("defense", { move: plan.label, source: plan.source ?? "playbook", actions: plan.actions, reason: d!.reason });
+    if (recalled) recordRecall(w); // ladder step 4, before the post-brake checkpoint so the disk holds it
+    signCurrentStatement(w); // Verified Pass: the statement is signed, rides onto the disk, and agents can verify it
+    defenseRound(); // LLM depositors still at the bank look again
+    await soft("engine.onDefense(post)", engine.onDefense?.(w, "post", plan
+      ? { move: plan.label, reason: d!.reason, source: plan.source ?? "playbook", actions: plan.actions }
+      : { move: "Recall + Brake", reason: d?.reason ?? "no futures result: playbook default" }));
   })),
   show_diff: guarded("show_diff", tracked("show_diff", () => {
     const ep = epoch;
@@ -163,6 +187,8 @@ const opHandlers: { [K in OpMsg["t"]]: (m: Extract<OpMsg, { t: K }>) => Promise<
     restored.safety = m.safetyOn === true;
     epoch++;
     state.world = restored;
+    resetAgents(); // the replay has no bodyguard (RUN off) or starts a fresh incident (RUN on)
+    resetDepositorAgents();
     onWorldReplaced("rewind");
     startIncident(restored); // clears any ladder the restored world carried and restarts the Headline clock
     sim.injectHeadline(restored, state.lastHeadline.text, state.lastHeadline.poster);

@@ -95,12 +95,12 @@ export function wrapEngine(e: Engine, beatMs = BEAT_TIMEOUT_MS): Engine {
     out.init = (...args) => { (args[0] as World).archil.mode = "fallback"; return inner?.(...args); };
   }
   for (const name of BEATS) {
-    out[name] = async (w: unknown, emit: unknown) => {
+    out[name] = async (w: unknown, emit: unknown, ...rest: unknown[]) => {
       let open = true; // closed once this beat is abandoned, so a late straggler cannot write to the screen
       let timer: NodeJS.Timeout | undefined;
       let reason: string;
       try {
-        const run = Promise.resolve().then(() => src[name]!.call(e, w, ((k: unknown, d: unknown) => { if (open) (emit as Fn)(k, d); }) as Emit));
+        const run = Promise.resolve().then(() => src[name]!.call(e, w, ((k: unknown, d: unknown) => { if (open) (emit as Fn)(k, d); }) as Emit, ...rest));
         return await Promise.race([
           run,
           new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`timed out after ${beatMs}ms`)), beatMs); }),
@@ -112,7 +112,7 @@ export function wrapEngine(e: Engine, beatMs = BEAT_TIMEOUT_MS): Engine {
       } finally { clearTimeout(timer); }
       try {
         const marked = (k: unknown, d?: object) => (emit as Fn)(k, { ...d, mode: "fallback", fallbackReason: reason });
-        return await (fallbackEngine[name] as unknown as Fn)(w, marked);
+        return await (fallbackEngine[name] as unknown as Fn)(w, marked, ...rest);
       } catch (err) { logErr(`engine.${name} stand-in`)(err); return undefined; }
     };
   }

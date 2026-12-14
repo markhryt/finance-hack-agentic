@@ -263,7 +263,8 @@ export function step(prevState: WorldState, input: StepInput, seed = prevState.s
       for (const dep of next.depositors) {
         if (dep.hasPass && dep.status !== 'gone') {
           dep.fear = clamp01(dep.fear - TUNING.recallPassFearDrop);
-          setStatus(dep, statusFromFear(dep.fear, dep.status), next.tick);
+          // A committed depositor (pressed WITHDRAW) or an LLM agent only leaves the line by its own choice.
+          if (!dep.committed && !dep.agent) setStatus(dep, statusFromFear(dep.fear, dep.status), next.tick);
           recalled++;
         }
       }
@@ -438,7 +439,8 @@ export function step(prevState: WorldState, input: StepInput, seed = prevState.s
     delta -= rateBonus;
 
     dep.fear = Number(clamp01(dep.fear + delta + jitter).toFixed(3));
-    setStatus(dep, dep.committed ? 'queued' : statusFromFear(dep.fear, dep.status), next.tick);
+    const status = dep.committed ? 'queued' : dep.agent ? (dep.fear > 0.42 ? 'worried' : 'calm') : statusFromFear(dep.fear, dep.status);
+    setStatus(dep, status, next.tick);
   }
 
   // Natural decay of rumor intensity

@@ -24,7 +24,16 @@ function raw(port: number, rawPath: string) {
 // The server serves screen/dist from the repo root. Provide a stand-in index.html when no build exists, and remove it afterwards.
 function withScreenDist(t: test.TestContext) {
   const dist = path.join(ROOT, "screen/dist");
-  if (fs.existsSync(path.join(dist, "index.html"))) return;
+  if (fs.existsSync(path.join(dist, "index.html"))) {
+    // A real build is there: it has no assets/app.js, so add one for the test and take it away after.
+    const app = path.join(dist, "assets/app.js");
+    if (!fs.existsSync(app)) {
+      fs.mkdirSync(path.dirname(app), { recursive: true });
+      fs.writeFileSync(app, "console.log(1)");
+      t.after(() => fs.rmSync(app, { force: true }));
+    }
+    return;
+  }
   const created = !fs.existsSync(dist);
   fs.mkdirSync(path.join(dist, "assets"), { recursive: true });
   fs.writeFileSync(path.join(dist, "index.html"), "<!doctype html>SCREEN-INDEX");

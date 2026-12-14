@@ -1,7 +1,7 @@
 // Runs INSIDE an Archil serverless exec VM (cwd = /mnt/archil, the bank disk).
 // One process = one future: read the checkpointed world, play one bank move in
 // one world scenario with p1's runFast, write the result next to it on the disk.
-// Usage: node runtime/future.ts <tag> <index> <moveId> <scenario>
+// Usage: node runtime/future.ts <tag> <index> <planId> <scenario>
 import fs from "node:fs";
 import os from "node:os";
 
@@ -15,8 +15,12 @@ try {
   sim = await import("./sim-stub.ts"); // stand-in until p1's sim is on main
 }
 
-const world = JSON.parse(fs.readFileSync(`futures/${tag}/input.json`, "utf8"));
-const r = sim.runFast(world, moveId, scenario);
+// input.json: { world, plans, scenarioRumors } (older runs wrote the bare world).
+const input = JSON.parse(fs.readFileSync(`futures/${tag}/input.json`, "utf8"));
+const world = input.world ?? input;
+const plan = (input.plans ?? []).find((p: any) => p.id === moveId);
+const move = plan?.actions ? plan : moveId; // a full plan (agent or playbook), else the playbook id
+const r = sim.runFast(world, move, scenario, undefined, { scenarioRumors: input.scenarioRumors ?? undefined });
 const out = {
   index: Number(idx),
   moveId,
@@ -24,6 +28,7 @@ const out = {
   survived: !!r.survived,
   failedAtTick: r.failedAtTick ?? null,
   cashLeftPct: Math.round(r.finalCashPct ?? 0),
+  keptPct: Math.round(r.keptPct ?? r.finalCashPct ?? 0),
   withdrawalsTotal: r.withdrawalsTotal,
   simMs: Math.round(performance.now() - t0),
   vm: os.hostname(),

@@ -10,12 +10,13 @@ const MAX_LINES = 12;
 
 async function diffEntries(from: string, to: string) {
   const url = `${cfg.control}/api/disks/${cfg.diskId}/checkpoints/${from}/diff/${to}?max-keys=200`;
+  // Retry only `checkpoint_not_flushed` (about 0.5 s after a checkpoint), and give up after ~4 s: the server's beat limit is 6 s.
   for (let i = 0; ; i++) {
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${cfg.key}` } });
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${cfg.key}` }, signal: AbortSignal.timeout(3000) });
     const body: any = await res.json().catch(() => ({}));
     if (res.ok) return (body.data?.entries ?? []) as any[];
-    if (res.status === 503 && i < 60) {
-      await sleep(250); // checkpoint_not_flushed: documented as "retry until it succeeds"
+    if (res.status === 503 && /not_flushed/i.test(JSON.stringify(body)) && i < 16) {
+      await sleep(250);
       continue;
     }
     throw new Error(`diff ${res.status}: ${JSON.stringify(body).slice(0, 200)}`);

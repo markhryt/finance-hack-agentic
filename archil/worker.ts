@@ -72,11 +72,13 @@ export class Worker {
   }
 
   /** Kill the running worker for real and bring up a replacement on the same disk. */
-  async kill() {
+  async kill(made = 0) {
     await this.pending;
     const old = await this.ensure();
     const oldName = this.name;
-    const expected = this.recorded;
+    // Expected = every decision the engine made this attack, not just the ones the worker confirmed writing:
+    // a write that failed must count as lost, or "0 lost" could never be anything else.
+    const expected = Math.max(this.recorded, made);
     const t = now();
     this.sb = null;
     // Stop the old one and boot the replacement at the same time; the new mount

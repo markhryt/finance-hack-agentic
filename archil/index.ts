@@ -53,7 +53,11 @@ const taken = new Map<string, Promise<unknown>>();
 const decisions: unknown[] = [];
 
 function safeCheckpoint(w: World, name: string) {
-  if (!taken.has(name)) taken.set(name, takeCheckpoint(w, name));
+  if (!taken.has(name)) {
+    // A failed checkpoint is forgotten, so the next beat that needs it tries again instead of using a name that doesn't exist.
+    const p = takeCheckpoint(w, name).then((r) => { if (r === null) taken.delete(name); return r; });
+    taken.set(name, p);
+  }
   return taken.get(name)!;
 }
 
@@ -77,14 +81,14 @@ async function ensureAttack(w: World) {
   await safeCheckpoint(w, cur.preHeadline);
 }
 
-async function defense(w: World, when: DefenseWhen, decision?: { move?: string; reason?: string }) {
+async function defense(w: World, when: DefenseWhen, decision?: { move?: string; reason?: string; [k: string]: unknown }) {
   await ensureAttack(w);
   if (when === "pre") {
     cur.preBrake = `pre-brake-${cur.tag}`;
     await safeCheckpoint(w, cur.preBrake);
     return;
   }
-  const d = { move: decision?.move ?? "Recall + Brake", reason: decision?.reason ?? "won 4/4 futures", tick: w.tick, brakeOn: w.bank.brakeOn };
+  const d = { move: decision?.move ?? "Recall + Brake", reason: decision?.reason ?? "no futures result recorded", tick: w.tick, brakeOn: w.bank.brakeOn, ...(decision ?? {}) };
   decisions.push(d);
   audit(w, "decision", d);
   // The worker sandbox records it in the background: a slow sandbox never holds up the beat.
@@ -120,14 +124,14 @@ const live: ArchilEngine = {
   worker.ensure().catch((e) => log("worker boot:", String(e).slice(0, 200))); // ready before the kill beat
   },
 
-  async runFutures(w, emit) {
+  async runFutures(w, emit, opts) {
   w.phase = "futures";
   await ensureAttack(w);
   try {
-    await runFuturesLive(w, emit, cur.preHeadline, cur.tag);
+    await runFuturesLive(w, emit, cur.preHeadline, cur.tag, opts as any);
   } catch (e) {
     log("futures failed, running offline:", String(e).slice(0, 300));
-    await runFuturesOffline(w, emit);
+    await runFuturesOffline(w, emit, opts as any);
   }
   },
 
@@ -156,7 +160,7 @@ const live: ArchilEngine = {
   // kill (capped at 1.5 s from now, so it never holds the beat longer than that).
   const ledgerCheck = ledger.check(ledgerRun(w), ledgerAttack(), "decision", decisions.length, 1500);
   try {
-    const r = await worker.kill();
+    const r = await worker.kill(decisions.length);
     w.archil.sandboxesKilled++;
     w.archil.decisionsLost += r.decisionsLost;
     const lc = await ledgerCheck;
@@ -200,11 +204,11 @@ const offline: ArchilEngine = {
   async init(w) { telemetry(w, { branch: "main" }); log("ARCHIL=off: offline fallback engine"); },
   onTick() {},
   async onShock(w) { offPre = structuredClone(w); attack++; offTag = tag(w); },
-  async runFutures(w, emit) { w.phase = "futures"; await runFuturesOffline(w, emit); },
+  async runFutures(w, emit, opts) { w.phase = "futures"; await runFuturesOffline(w, emit, opts as any); },
   async onDefense(w, when, decision) {
   if (when === "pre") { offPreBrake = structuredClone(w); return; }
   offPostBrake = structuredClone(w);
-  audit(w, "decision", { move: decision?.move ?? "Recall + Brake", reason: decision?.reason ?? "won 4/4 futures", tick: w.tick, brakeOn: w.bank.brakeOn });
+  audit(w, "decision", { move: decision?.move ?? "Recall + Brake", reason: decision?.reason ?? "no futures result recorded", tick: w.tick, brakeOn: w.bank.brakeOn, ...(decision ?? {}) });
   },
   async showDiff(_w, emit) { emit("archil_diff", { ...showDiffOffline(offPreBrake, offPostBrake) }); },
   async killSandbox(w, emit) {
@@ -263,14 +267,14 @@ function withBrain(base: ArchilEngine): ArchilEngine {
       await base.onShock?.(w, headline);
       audit(w, "shock", { text: headline?.text ?? "", poster: headline?.poster ?? "", safetyOn: w.safety });
     },
-    runFutures(w, emit) {
+    runFutures(w, emit, opts) {
       return base.runFutures(w, (kind, data) => {
         if (kind === "futures_complete" && data) {
           const { winner, winnerId, survivedByMove, medianMs, p95Ms, ok, mode } = data;
           audit(w, "futures", { winner, winnerId, survivedByMove, medianMs, p95Ms, ok, mode });
         }
         emit(kind, data);
-      });
+      }, opts);
     },
     async rewind(w, emit) {
       const world = await base.rewind(w, (kind, data) => {

@@ -6,7 +6,7 @@
 //   bank/snapshot.json  the whole World, exactly as the server had it (rewind restores this)
 //   bank/decisions.json RUN's decision log (written by onDefense)
 import type { World } from "../shared/types.ts";
-import { disk, now, ms, log } from "./config.ts";
+import { disk, now, ms, log, withTimeout } from "./config.ts";
 
 const MIN_GAP_MS = 1000;
 
@@ -56,8 +56,10 @@ export class StateSync {
   private async write(w: World) {
     const t = now();
     const d = await disk();
-    await Promise.all(
-      Object.entries(bankFiles(w)).map(([key, v]) => d.putObject(key, JSON.stringify(v, null, 1), "application/json")),
+    await withTimeout(
+      Promise.all(Object.entries(bankFiles(w)).map(([key, v]) => d.putObject(key, JSON.stringify(v, null, 1), "application/json"))),
+      5000,
+      "state write",
     );
     this.writes++;
     this.lastWriteMs = ms(t);
@@ -66,5 +68,5 @@ export class StateSync {
 }
 
 export async function writeJson(key: string, v: unknown) {
-  await (await disk()).putObject(key, JSON.stringify(v, null, 1), "application/json");
+  await withTimeout((await disk()).putObject(key, JSON.stringify(v, null, 1), "application/json"), 5000, `write ${key}`);
 }

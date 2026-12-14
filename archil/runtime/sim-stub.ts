@@ -11,7 +11,8 @@ const SURVIVES: Record<string, string[]> = {
   lie_guaranteed: [],
 };
 
-export function runFast(world: any, move: string, scenario: string) {
+export function runFast(world: any, moveOrPlan: any, scenario: string, _horizon?: number, _opts?: unknown) {
+  const move: string = typeof moveOrPlan === "string" ? moveOrPlan : moveOrPlan?.id ?? "";
   const survived = (SURVIVES[move] ?? []).includes(scenario);
   const start = world?.bank?.startCash ?? 1;
   const cash = world?.bank?.cash ?? start;

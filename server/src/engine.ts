@@ -3,6 +3,9 @@ import type { Event, World } from "../../shared/types.ts";
 
 export type Emit = (kind: Event["kind"], data?: Record<string, unknown>) => void;
 
+export interface PlanLike { id: string; label: string; source?: string }
+export interface FuturesOpts { plans?: PlanLike[]; scenarioRumors?: unknown }
+
 export interface GateResult { blocked: boolean; claim: string; rule?: string; reason: string; rewrite: string }
 
 export interface Engine {
@@ -14,9 +17,10 @@ export interface Engine {
   // Before the first headline of an incident lands: take the pre-headline checkpoint.
   onShock?(w: World, headline?: { text: string; poster: string }): Promise<void> | void;
   // Around sim.applyDefense ("pre" = before the brake, "post" = after): the pre-brake/post-brake checkpoints.
-  onDefense?(w: World, when: "pre" | "post", decision?: { move: string; reason?: string }): Promise<void> | void;
+  onDefense?(w: World, when: "pre" | "post", decision?: { move: string; reason?: string; [k: string]: unknown }): Promise<void> | void;
   onReset?(w: World): void; // after the world is replaced by a reset
-  runFutures(w: World, emit: Emit): Promise<void>;
+  // opts.plans: up to 5 defense plans (the grid's columns); opts.scenarioRumors: the red team's follow-up headlines.
+  runFutures(w: World, emit: Emit, opts?: FuturesOpts): Promise<void>;
   showDiff(w: World, emit: Emit): Promise<void>;
   killSandbox(w: World, emit: Emit): Promise<void>;
   // May return the World read back from the Archil rewind branch; return nothing to use the in-memory snapshot.
@@ -44,13 +48,15 @@ const survives = (moveId: string, world: number) => moveId === "recall_brake" ||
 const fakeMs = (index: number) => 120 + ((index * 97) % 240);
 
 export const fallbackEngine: Engine = {
-  async runFutures(w, emit) {
-    const cells = Array.from({ length: 20 }, (_, index) => {
-      const world = Math.floor(index / 5);
-      return { index, ...MOVES[index % 5]!, world, scenario: SCENARIOS[world]! };
+  async runFutures(w, emit, opts) {
+    const cols = opts?.plans?.length ? opts.plans.slice(0, 5).map((p) => ({ move: p.label, moveId: p.id, source: p.source ?? "playbook" })) : MOVES;
+    const n = cols.length;
+    const cells = Array.from({ length: n * 4 }, (_, index) => {
+      const world = Math.floor(index / n);
+      return { index, ...cols[index % n]!, world, scenario: SCENARIOS[world]! };
     });
     w.phase = "futures";
-    emit("futures_start", { total: 20, cells, mode: MODE, simulated: true } satisfies FuturesStartData & { simulated: true });
+    emit("futures_start", { total: cells.length, cells, mode: MODE, simulated: true } satisfies FuturesStartData & { simulated: true });
     // They finish in order of (fake) time, not by index.
     const done = cells.map((c) => ({ c, ms: fakeMs(c.index) })).sort((a, b) => a.ms - b.ms || a.c.index - b.c.index);
     const survivedByMove: Record<string, number> = {};
@@ -62,7 +68,9 @@ export const fallbackEngine: Engine = {
     }
     const sorted = done.map((d) => d.ms);
     // Deliberately NOT written to w.archil.lastFutures*: these ms are invented, so they must never reach the HUD badge.
-    emit("futures_complete", { winner: "Recall + Brake", winnerId: "recall_brake", survivedByMove, medianMs: sorted[10]!, p95Ms: sorted[18]!, totalMs: sorted.at(-1)!, ok: 20, mode: MODE, simulated: true } satisfies FuturesCompleteData & { simulated: true });
+    // Nothing was simulated here, so the stand-in never crowns an agent plan: the playbook's Recall + Brake "wins", and winnerPlan is null.
+    const q = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]!;
+    emit("futures_complete", { winner: "Recall + Brake", winnerId: "recall_brake", winnerPlan: null, survivedByMove, medianMs: q(0.5), p95Ms: q(0.95), totalMs: sorted.at(-1)!, ok: cells.length, mode: MODE, simulated: true } satisfies FuturesCompleteData & { simulated: true });
   },
   async showDiff(_w, emit) {
     emit("archil_diff", {

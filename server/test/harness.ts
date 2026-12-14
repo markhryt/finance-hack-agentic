@@ -1,6 +1,7 @@
 // Starts the real server (src/index.ts) as a child process against a fixture folder holding stand-in sim/ and archil/.
 // Every test gets its own process, so every test gets a fresh world.
 import { spawn, type ChildProcess } from "node:child_process";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -34,6 +35,8 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "",
     PORT: "0", TICK_MS: String(opts.tickMs ?? 10), RUN_FIXTURE_ROOT: path.resolve(opts.fixtureRoot),
+    AGENT: "off", // no Claude Code calls from tests unless a test asks (it can point CLAUDE_BIN at a fake)
+    RUN_MEMORY_DIR: path.join(os.tmpdir(), `run-memory-test-${process.pid}`), // never the real agent memory
     ...opts.env,
   };
   const child: ChildProcess = spawn(process.execPath, [SERVER_ENTRY], { env, stdio: ["ignore", "pipe", "pipe"] });

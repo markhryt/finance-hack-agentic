@@ -1,0 +1,48 @@
+// The defense agent's memory: one line per incident (headline, the plans it tried, how each did in the futures,
+// which one the bank used). The next incident's planner prompt gets the last few, so RUN gets better run to run.
+// Local JSONL under .run-memory/ (gitignored). Never throws: memory is a bonus, not a dependency.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const DIR = process.env.RUN_MEMORY_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".run-memory");
+const FILE = path.join(DIR, "incidents.jsonl");
+
+export interface PlanOutcome { label: string; source: string; survived: number; worlds: number; cashPct: number; keptPct?: number; summary: string }
+export interface Incident {
+  at: string;
+  headline: string;
+  trustScore: number | null;
+  plans: PlanOutcome[];
+  chosen: string;
+  /** Agent plans the Honesty Gate refused, with why. */
+  rejected: { label: string; reason: string }[];
+}
+
+export function rememberIncident(i: Incident): void {
+  try {
+    fs.mkdirSync(DIR, { recursive: true });
+    fs.appendFileSync(FILE, JSON.stringify(i) + "\n");
+  } catch { /* memory is optional */ }
+}
+
+export function recentIncidents(n = 5): Incident[] {
+  try {
+    const lines = fs.readFileSync(FILE, "utf8").trim().split("\n").filter(Boolean);
+    return lines.slice(-n).map((l) => JSON.parse(l) as Incident);
+  } catch {
+    return [];
+  }
+}
+
+/** The memory as prompt text: what was tried and how it did, newest last. */
+export function memoryText(list = recentIncidents()): string {
+  if (!list.length) return "No past incidents yet.";
+  return list
+    .map((i, k) => {
+      const plans = i.plans.map((p) => `  - ${p.label} (${p.source}): survived ${p.survived}/${p.worlds} worlds, kept ${p.keptPct ?? p.cashPct}% of the bank, ${p.cashPct}% cash avg. ${p.summary}`).join("\n");
+      const rej = i.rejected.length ? `\n  Honesty Gate refused: ${i.rejected.map((r) => `${r.label} (${r.reason})`).join("; ")}` : "";
+      return `Incident ${k + 1}: "${i.headline}" (trust ${i.trustScore ?? "?"}/100). Bank used: ${i.chosen}.\n${plans}${rej}`;
+    })
+    .join("\n");
+}

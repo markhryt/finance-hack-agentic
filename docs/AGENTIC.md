@@ -1,0 +1,103 @@
+# RUN's agents
+
+RUN used to be all rules: a fixed spike, trace and trust pipeline, five hand-written moves, and a winner that was
+picked in advance. Now Claude agents propose and plain code decides. In the hackathon's words: bold enough to act,
+safe enough to trust.
+
+```
+ headline lands ─▶ red team (Claude) writes the follow-up attacks the futures will face
+ RUN's trust    ─▶ defense agent (Claude) writes up to 3 plans
+                   └▶ code clamps every number, and the Honesty Gate refuses any plan whose statements overpromise
+ run_futures    ─▶ [Do nothing, Recall + Brake, AI plan 1-3] × 4 worlds, run as 20 Archil execs
+ futures done   ─▶ code picks the winner: most worlds survived, then most of the bank kept
+ apply_defense  ─▶ the server applies exactly the winning plan; the bank's statement is signed (Ed25519)
+ afterwards     ─▶ the incident goes into the agent's memory and shapes the next incident's plans
+ throughout     ─▶ 3 depositor agents (Claude Code + an MCP "Bank Door") decide whether to withdraw
+```
+
+Every step has a fallback. If the agents are off, a call is slow or an answer is bad, the five playbook moves run as
+before, and the screen says so (`agent_status`).
+
+## How the LLM calls work
+
+Every call goes through the **Claude Code harness**, run headless (`agent/llm.ts`):
+`claude -p --output-format json --json-schema … --tools "" --strict-mcp-config --setting-sources ""`, in an empty
+temp folder. The repo holds no API key: the CLI uses the machine's Claude Code login. The JSON schema is enforced by
+the CLI, which returns `structured_output`. A short call takes 3-7 s.
+
+| Agent | File | Model (default) | Tools |
+|---|---|---|---|
+| Defense agent | `agent/planner.ts` | sonnet (`AGENT_MODEL`) | none: returns plans as JSON |
+| Red team | `agent/redteam.ts` | sonnet (`AGENT_MODEL`) | none: returns headlines as JSON |
+| Depositor agents ×3 | `server/src/door.ts` | haiku, sonnet, opus (`DEPOSITOR_MODELS`) | MCP Bank Door (`agent/bank-door.ts`) |
+
+## What each part does
+
+- **Plans** (`sim/src/futures.ts`). `runFast` takes a `DefensePlan`, a list of actions the sim already knows:
+  brake, recall, message, raise_rate, borrow_fed, sell_assets. The five old moves are now `PLAYBOOK` plans and give
+  exactly the same futures as before (tested). A plan can't borrow from the Fed in the `fed_slow` world.
+- **Scoring**. A tie on worlds survived is broken by `keptPct`: cash plus other assets minus Fed loans, against the
+  same before the move. A fire sale loses its 25% haircut and a loan counts for nothing. Before this, the agent won
+  by piling up cash (borrow plus sell) and scored "109% cash".
+- **Vetting** (`agent/planner.ts` `vet`). Numbers are clamped (brake 1-5 per tick, rate +0.25-5, borrow ≤ $150k,
+  sell ≤ $300k), texts are capped, and unknown actions are dropped. Every public text goes through `honestyGate`. A
+  refused plan is shown on screen, and its statement becomes the BLOCKED beat in place of the canned claim.
+- **Red team**. Its headlines replace the canned `rumor_worse` and `second_headline` follow-ups, the same way for
+  every column. They pass server moderation first and are scored by RUN's own trust score on screen.
+- **Applying the winner** (`server/src/beats.ts` `apply_defense`). The plan comes from the server's own list of
+  what was tested, never from an echoed payload. If no futures result was measured (the stand-in engine), the
+  playbook default runs and no agent plan is credited.
+- **Signed statements** (`agent/attest.ts`). After the defense, `bank.message` is signed. The record rides
+  `world.attestation` onto the Archil disk, so it shows in the checkpoint diff. Agents verify it against the
+  published key (`/agent-door/key`). `BANK_SIGNING_KEY` (PKCS#8 PEM) keeps the key across restarts.
+- **Depositor agents** (`server/src/door.ts`, `agent/bank-door.ts`). Three seated depositors (`agent: true`) don't
+  follow the fear formula: only their own `withdraw` call queues them. Each takes a turn 3 s after a headline (with
+  RUN on or off) and again after the defense. Ava and Zoe have every tool. Max has only `read_news` and `withdraw`,
+  like the news-only agents in the research. The door API is token-checked and refuses tools an agent wasn't given.
+- **Memory** (`agent/incidents.ts`). This is one JSONL line per incident in `.run-memory/` (gitignored). The last 5
+  go into the planner prompt.
+
+## Settings
+
+| Env | Default | |
+|---|---|---|
+| `AGENT` | on | `off` turns off every LLM call (the playbook runs) |
+| `CLAUDE_BIN` | `claude` on PATH | the CLI to run |
+| `CLAUDE_CONFIG_DIR` | the CLI's default | which Claude Code account (set in `.env` for this machine) |
+| `AGENT_MODEL` / `DEPOSITOR_MODELS` | sonnet / haiku,sonnet,opus | |
+| `AGENT_WAIT_MS` | 12000 | how long `run_futures` waits for an agent that is still thinking |
+| `DEPOSITOR_AGENTS` | on | `off` keeps the LLM depositors off the street |
+| `DEPOSITOR_DELAY_MS` | 3000 | how long after a headline the depositors look |
+| `RUN_MEMORY_DIR` | `.run-memory/` | |
+
+Tests never reach a model. The harness sets `AGENT=off` and a temp memory folder, and the agent tests use
+`agent/fixtures/fake-claude.mjs` as `CLAUDE_BIN`.
+
+## Evals: `node agent/eval.ts [--llm --n 3]`
+
+Measured on Dec 13 with sonnet, 3 incidents (seeds 1, 7, 42), local sim:
+
+- The defense agent beat the playbook in 3 of 3 incidents. Each time it kept 97-98% of the bank against the
+  playbook's 88-95%, and survived 4/4 worlds both ways.
+- 9 of 9 agent plans passed the Honesty Gate.
+- RUN's trust score flagged 9 of 9 red-team headlines.
+- The trust score (rules only) flags 12 of 21 known bank-run hoaxes and clears 4 of 4 plain headlines.
+- The eval found two gate misses ("zero risk", and "$5,000,000" parsed as $5,000). Both are fixed: the gate now
+  blocks 6 of 6 dishonest statements and lets 4 of 4 honest ones through.
+
+## Findings worth knowing
+
+1. **The Claude depositors don't stampede.** In every live run, all three stayed, including Max (news only) and
+   including the RUN-off replay, where the bank failed around them. They saw the headline as unsourced and
+   contradicted by the other posts. That's the opposite of the pitch's "every AI agent sells at once" for this
+   headline and these models. The research used GPT-4o-mini trading agents. The prompts were not tuned to force a
+   panic. Ways forward:
+   - keep it, as the "agents that can verify stay calm" story;
+   - let the red team's follow-ups land on the live feed as copycat posts (the amplification the research relies on);
+   - try other models.
+2. **Raising the rate costs nothing in the sim.** Every winning agent plan raised the deposit rate, because over a
+   55-second horizon the extra interest never shows up in `keptPct`. This is a loophole in the sim, not a real win.
+   Add a rate cost before claiming the agent "found a better defense".
+3. **The live Archil path is untested.** These changes were tested with `ARCHIL=off` (futures run locally with
+   the same sim) and a local mock of the exec VM's disk layout. A live run writes `futures/<tag>/input.json` (the new
+   `{world, plans, scenarioRumors}` shape) to the Archil disk set in `ARCHIL_DISK_ID`, which defaults to the team disk.

@@ -97,6 +97,15 @@ Measured by p2 on our real team disk (`aws-us-east-1`) from a Coder workspace, o
                                                            │      rewind branch
 ```
 
+### The agents (Claude proposes, code decides)
+
+A red-team agent writes the follow-up attacks. A defense agent writes up to three plans; code clamps them and the
+Honesty Gate refuses any that overpromise. The vetted plans run as real futures next to the playbook, and code picks
+the winner from the measured results. The bank applies exactly that plan and signs its statement (Ed25519), and three
+depositor agents decide through an MCP "Bank Door" whether to withdraw. Every LLM call goes through the Claude Code
+harness (`claude -p` with a JSON schema), and everything falls back to the playbook. Details, evals and findings:
+[`docs/AGENTIC.md`](docs/AGENTIC.md).
+
 ---
 
 ## 6. Tools Used
@@ -107,7 +116,8 @@ Measured by p2 on our real team disk (`aws-us-east-1`) from a Coder workspace, o
 | **React Three Fiber / Three.js** | Cinema-grade 3D bank street, glowing shrinking vault, outbreak arcs, 5×4 futures grid, lights-out finale |
 | **Node.js + TypeScript + WebSockets** | Real-time state broadcast, phone `/join` app, and `/op` Demo Director console |
 | **Coder** | Every teammate built in their own Coder workspace (for example `RUN` and `mark-p2`), and our coding agents (Coder Agents, Claude Code) ran inside those workspaces. Archil sandboxes isolate the runtime; Coder workspaces isolate the people and agents building it. We do not claim Coder's Agent Firewall or AI Gateway (paid add-ons we have not used), and RUN's runtime isolation is Archil's, not Coder's |
-| **You.com / LLM / Optional Sponsors** | *(Listed accurately based on what ships in the final build)* |
+| **Claude (via Claude Code, headless)** | Defense agent, red-team agent, three depositor agents with MCP tools ([`docs/AGENTIC.md`](docs/AGENTIC.md)) |
+| **You.com / Optional Sponsors** | *(Listed accurately based on what ships in the final build)* |
 
 ---
 
@@ -121,12 +131,14 @@ OP_KEY=<secret> PUBLIC_URL=https://<public-demo-url> npm start
 - Pages: `/screen` (big screen), `/join` (phones), `/op?key=<secret>` (operator), `/qr.svg` (QR for `<PUBLIC_URL>/join`), `/health`.
 - Env: `PORT` (default 8080), `OP_KEY` (set it: otherwise anyone with the URL can drive `/op`), `PUBLIC_URL`, `ARCHIL=off` (emergency fallback: the on-screen Archil numbers are then NOT measured and are labelled FALLBACK).
 - Archil: `ARCHIL_API_KEY` and `ARCHIL_REGION=aws-us-east-1` in `.env` (gitignored).
+- Agents: need the `claude` CLI logged in (`CLAUDE_BIN`, `CLAUDE_CONFIG_DIR` to pick it); `AGENT=off` runs without them. See `docs/AGENTIC.md`.
 - `/screen` only shows live data with `?ws=wss://<host>/ws?role=screen`; without it the screen runs its built-in mock.
 
 ---
 
 ## 8. Docs
 
+- `docs/AGENTIC.md`: the agents (design, settings, evals, findings)
 - `START-HERE.md`: master demo-first plan
 - `docs/BUILD-PLAN.md`: step-by-step build plan
 - `docs/TEAM-SPLIT.md`: role breakdown

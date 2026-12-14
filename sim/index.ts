@@ -9,8 +9,8 @@
  * Extras: `join`, `withdraw`, `drainEvents` (the sim's own events since the last drain, with exact
  * withdrawal amounts), and everything from `./src/index.ts` (`runFast`, `runAllFutures`, `TUNING`, ...).
  */
-import { newWorld as makeWorld, step } from './src/index.ts';
-import type { SimEvent, StepInput, WorldState } from './src/index.ts';
+import { newWorld as makeWorld, planActionInput, step } from './src/index.ts';
+import type { DefensePlan, SimEvent, StepInput, WorldState } from './src/index.ts';
 
 export * from './src/index.ts';
 
@@ -56,6 +56,15 @@ export function applyDefense(world: WorldState): void {
   if (!world.safety) return;
   applyInPlace(world, { kind: 'brake', on: true, maxPerTick: 1 });
   applyInPlace(world, { kind: 'recall', postId: world.rumor?.id });
+}
+
+/**
+ * Apply a defense plan to the live world: the winner of the futures, whoever wrote it (playbook or agent).
+ * Same actions, in the same order, as `runFast` applied in every future. With RUN off it does nothing.
+ */
+export function applyPlan(world: WorldState, plan: DefensePlan): void {
+  if (!world.safety) return;
+  for (const a of plan.actions) applyInPlace(world, planActionInput(world, a));
 }
 
 /** A phone joined: add its agent to the street. */

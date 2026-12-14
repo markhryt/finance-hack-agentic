@@ -14,6 +14,11 @@ export interface Depositor {
   queuedAtTick: number | null;
   /** True once the agent's owner pressed WITHDRAW. A committed agent stays in line until paid, however calm. */
   committed?: boolean;
+  /**
+   * True for an LLM depositor agent (server/src/door.ts): its fear still moves (and shows), but only its own
+   * `withdraw` call puts it in line. The fear formula never queues it.
+   */
+  agent?: boolean;
 }
 
 export interface Post {
@@ -173,13 +178,16 @@ export type WorldScenario =
   | 'fed_slow';
 
 export interface FastRunResult {
-  move: BankMove;
+  /** The playbook move id, or the plan's id. */
+  move: BankMove | (string & {});
   scenario: WorldScenario;
   /** Bank still open AND calm at the horizon (`!failed && settled`). A slow death is not survival. */
   survived: boolean;
   failedAtTick: number | null;
   finalCash: number;
   finalCashPct: number;
+  /** Cash + other assets - Fed loans at the end, as a percent of the same before the move. Fire sales and payouts lower it; loans don't raise it. */
+  keptPct: number;
   withdrawalsTotal: number;
   /** Same as `finalCash`: cash left in the bank at the end of the run. */
   cashLeft: number;

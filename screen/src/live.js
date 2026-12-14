@@ -28,6 +28,8 @@ const noIncident = () => ({
   kill: null,       // { killedSandbox, newSandbox, recoveryMs, sandboxesKilled, decisionsLost, mode }
   rewind: null,     // { branch, fromCheckpoint, ms, restoredTick, mode }
   failed: false,    // the bank died
+  // The agents (server/src/agents.ts, server/src/door.ts): Claude Code sessions that propose; code decides.
+  agents: { redteam: null, planner: null, defense: null, attestation: null, depositors: {} },
 })
 
 let snap = {
@@ -153,6 +155,27 @@ function onEvent(e) {
       break
     case 'bank_failed':
       patch.failed = true
+      break
+    case 'agent_status': {
+      const a = { ...snap.agents }
+      a[d.agent] = { ...(a[d.agent] || {}), status: d.status, ms: d.ms, model: d.model, error: d.error }
+      patch.agents = a
+      break
+    }
+    case 'redteam':
+      patch.agents = { ...snap.agents, redteam: { ...(snap.agents.redteam || {}), status: 'done', rumors: d.rumors || [], ms: d.ms, model: d.model } }
+      break
+    case 'agent_plans':
+      patch.agents = { ...snap.agents, planner: { ...(snap.agents.planner || {}), status: 'done', plans: d.plans || [], rejected: d.rejected || [], ms: d.ms, model: d.model } }
+      break
+    case 'defense':
+      patch.agents = { ...snap.agents, defense: d }
+      break
+    case 'attestation':
+      patch.agents = { ...snap.agents, attestation: d }
+      break
+    case 'depositor_agent':
+      patch.agents = { ...snap.agents, depositors: { ...snap.agents.depositors, [d.id]: d } }
       break
   }
   set(patch)

@@ -29,7 +29,8 @@ export type DefenseWhen = "pre" | "post";
 export interface ArchilEngine {
   // ── existing (server/src/engine.ts) ─────────────────────────────────────
   /** Operator "Run 20 Futures". Emits futures_start, 20× future_done, futures_complete. */
-  runFutures(w: World, emit: Emit): Promise<void>;
+  // opts.plans: the grid's columns (defense agent + playbook baselines); opts.scenarioRumors: the red team's follow-ups.
+  runFutures(w: World, emit: Emit, opts?: { plans?: unknown[]; scenarioRumors?: unknown }): Promise<void>;
   /** Operator "Show Archil Diff". Emits archil_diff (pre-brake → post-brake). */
   showDiff(w: World, emit: Emit): Promise<void>;
   /** Operator "Kill RUN Sandbox". Emits archil_kill. Mutates w.archil.sandboxesKilled / decisionsLost. */
@@ -70,7 +71,7 @@ export interface ArchilEngine {
    * `onDefense(w, "post")` right after. Takes `pre-brake-<tag>` /
    * `post-brake-<tag>` (the two ends of the diff) and records RUN's decision.
    */
-  onDefense?(w: World, when: DefenseWhen, decision?: { move: string; reason?: string }): Promise<void>;
+  onDefense?(w: World, when: DefenseWhen, decision?: { move: string; reason?: string; [k: string]: unknown }): Promise<void>;
   /** Operator "Reset". Starts a fresh tag so new checkpoint names never collide. */
   onReset?(w: World): void;
 }
@@ -84,6 +85,7 @@ export interface FutureCell {
   moveId: string;       // sim id, e.g. "recall_brake"
   world: number;        // 0..3 (row)
   scenario: string;     // sim id, e.g. "rumor_worse"
+  source?: string;      // "playbook" (hand-written move) or "agent" (written by the defense agent)
 }
 
 export interface FuturesStartData {
@@ -101,6 +103,7 @@ export interface FutureDoneData extends FutureCell {
   hedged?: boolean;     // true = the first run was slow, a second identical Archil run answered first
   survived: boolean;
   cashLeftPct: number;  // 0..100, bank cash at the end vs start
+  keptPct?: number;     // cash + assets - Fed loans at the end vs before the move (fire sales lose, loans don't count)
   failedAtTick: number | null;
   resultPath: string;   // file on the Archil disk this future wrote
   error?: string;       // set if the run failed; tile should show "ERR", never a fake result
@@ -111,6 +114,9 @@ export interface FuturesCompleteData {
   winner: string;               // move label, e.g. "Recall + Brake"
   winnerId: string;
   survivedByMove: Record<string, number>; // label → worlds survived (0..4)
+  results?: { id: string; label: string; survived: number; worlds: number; cashPct: number; keptPct?: number }[];
+  winnerPlan?: unknown | null;  // the winning plan in full (its actions), so the server applies exactly what was tested
+  winnerSurvived?: number;
   medianMs: number;
   p95Ms: number;
   totalMs: number;              // first launch → last result

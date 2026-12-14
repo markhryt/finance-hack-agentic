@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test agent.test.ts",
+    "test": "node --test agent.test.ts agentic.test.ts",
     "hoax-setup": "node --env-file=../.env hoax-setup.ts"
   },
   "dependencies": {

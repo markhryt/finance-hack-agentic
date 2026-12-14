@@ -9,6 +9,6 @@
   "scripts": {
     "sim": "node src/runner.ts",
     "future": "node src/run-future.ts",
-    "test": "node --test src/sim.test.ts"
+    "test": "node --test src/sim.test.ts src/plans.test.ts"
   }
 }
