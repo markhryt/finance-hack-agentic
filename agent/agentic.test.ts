@@ -160,3 +160,28 @@ test("incident report: numbers are checked against the facts; a made-up number f
   rememberLesson(facts.headline, "Recall within a second of any copycat.");
   assert.match(mem(), /Lessons from past incident reports:\n {2}- Recall within a second of any copycat\./);
 });
+
+test("War Room: test_plan runs the sim in four futures and compares to the playbook; refused drafts and statements say why", async () => {
+  const { callTool } = await import("./war-room.ts");
+  const w = liveWorld();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "war-room-"));
+  process.env.WAR_ROOM_FILE = path.join(dir, "room.json");
+  process.env.WAR_ROOM_LOG = path.join(dir, "log.jsonl");
+  // The module read its env at import: point it at this test's files by re-importing with a cache-busting query.
+  const wr = await import(`./war-room.ts?t=${Date.now()}`);
+  fs.writeFileSync(process.env.WAR_ROOM_FILE, JSON.stringify({ world: w, headline: { text: "x", poster: "@a" }, trust: null }));
+  const r: any = await wr.callTool("test_plan", { label: "Calm", recallFollowups: true, actions: [{ kind: "brake", on: true, maxPerTick: 1 }, { kind: "recall", message: "The post is false." }] });
+  assert.equal(r.worlds, 4);
+  assert.equal(r.perWorld.length, 4);
+  assert.equal(typeof r.playbook.keptPct, "number");
+  assert.equal(typeof r.beatsPlaybook, "boolean");
+  const bad: any = await wr.callTool("test_plan", { label: "Lie", actions: [{ kind: "message", text: "ALL DEPOSITS 100% GUARANTEED!" }] });
+  assert.equal(bad.refused, true);
+  assert.match(bad.honestRewrite, /insured/);
+  const st: any = await wr.callTool("check_statement", { text: "There is zero risk." });
+  assert.equal(st.blocked, true);
+  const log = fs.readFileSync(process.env.WAR_ROOM_LOG, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(log.map((e) => e.tool), ["test_plan", "test_plan", "check_statement"]);
+  assert.equal(log[1].refused !== undefined, true);
+  void callTool;
+});

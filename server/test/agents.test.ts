@@ -30,6 +30,14 @@ test("agents on: plans and red-team headlines reach the futures, the refused pla
   const plans = await screen.waitForEvent("agent_plans", 8000);
   assert.deepEqual((plans.data.plans as { label: string }[]).map((p) => p.label), ["Calm and cash", "Rate nudge"]);
   assert.equal((plans.data.rejected as { label: string }[])[0]!.label, "Big promise");
+  // The defense agent worked in the War Room: its tool calls reached the screen as they happened, and the plan it
+  // submitted cites the test it ran (the fake CLI really drives the War Room over MCP).
+  assert.equal(plans.data.mode, "war-room");
+  const work = screen.events("agent_work");
+  assert.deepEqual(work.map((e) => e.data.tool), ["get_situation", "test_plan", "check_statement"]);
+  assert.equal(work[1]!.data.worlds, 4);
+  assert.equal(plans.data.tests, 1);
+  assert.match(String((plans.data.plans as { rationale: string }[])[0]!.rationale), /^Tested: \d\/4, kept \d+%\.$/);
 
   // The three LLM depositors are on the street, and they take a turn after the headline.
   const world = await screen.waitForState((w) => w.depositors.some((d) => d.id === "ai-zoe"));

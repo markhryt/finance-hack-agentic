@@ -227,6 +227,18 @@ function Agents({ live }) {
       {ag.planner && (
         <div className="hud-agent">
           <AgentLine name="Defense agent" a={ag.planner} />
+          {(ag.work || []).some((e) => e.tool === 'test_plan') && (
+            <div className="hud-agent-item hud-agent-meta">
+              War Room: {(ag.work || []).filter((e) => e.tool === 'test_plan').length} drafts tested in the simulator
+            </div>
+          )}
+          {!plans.length && (ag.work || []).filter((e) => e.tool === 'test_plan').slice(-4).map((e, i) => (
+            <div key={`w${i}`} className="hud-agent-item">
+              {e.refused
+                ? <><span className="hud-tag hud-fg-red">refused</span>{str(e.label)}</>
+                : <><span className={`hud-tag hud-fg-${e.beatsPlaybook ? 'green' : 'amber'}`}>{num(e.survived)}/{num(e.worlds)} · kept {num(e.keptPct)}%</span>{str(e.label)}</>}
+            </div>
+          ))}
           {plans.map((p) => (
             <div key={p.id} className="hud-agent-item"><b>{str(p.label)}</b> {short(p.summary, 70)}</div>
           ))}

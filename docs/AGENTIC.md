@@ -6,7 +6,7 @@ safe enough to trust.
 
 ```
  headline lands ─▶ red team (Claude) writes the follow-up attacks the futures will face
- RUN's trust    ─▶ defense agent (Claude) writes up to 3 plans
+ RUN's trust    ─▶ defense agent (Claude) works in the War Room: tests drafts in the sim, revises, submits 3 plans
                    └▶ code clamps every number, and the Honesty Gate refuses any plan whose statements overpromise
  run_futures    ─▶ [Do nothing, Recall + Brake, AI plan 1-3] × 4 worlds, run as 20 Archil execs
  futures done   ─▶ code picks the winner: most worlds survived, then most of the bank kept
@@ -28,12 +28,22 @@ the CLI, which returns `structured_output`. A short call takes 3-7 s.
 
 | Agent | File | Model (default) | Tools |
 |---|---|---|---|
-| Defense agent | `agent/planner.ts` | sonnet (`AGENT_MODEL`) | none: returns plans as JSON |
+| Defense agent | `agent/planner.ts` | sonnet (`AGENT_MODEL`) | MCP War Room (`agent/war-room.ts`): get_situation, test_plan, check_statement |
 | Red team | `agent/redteam.ts` | sonnet (`AGENT_MODEL`) | none: returns headlines as JSON |
 | Incident reporter | `agent/reporter.ts` | haiku (`AGENT_FAST_MODEL`) | none: returns a summary and a lesson |
 | Depositor agents ×3 | `server/src/door.ts` | haiku, sonnet, opus (`DEPOSITOR_MODELS`) | MCP Bank Door (`agent/bank-door.ts`) |
 
 ## What each part does
+
+- **The War Room** (`agent/war-room.ts`). The defense agent doesn't answer in one shot; it does the work. It reads the
+  incident (`get_situation`), drafts plans and runs each one through the bank's real simulator in all four futures
+  (`test_plan`), against the red team's headlines once they're in, next to the playbook's numbers to beat. It checks
+  statements against the Honesty Gate (`check_statement`), revises from what the numbers say, and submits its 3 best,
+  with a rationale citing the tests. Every tool call is streamed to the screen ("War Room: 11 drafts tested"). The
+  War Room changes nothing about the guardrails: what it submits is vetted by code, run as the real futures, and the
+  code picks the winner. Capped at $0.50 a call (`--max-budget-usd`). `PLANNER_TOOLS=off` goes back to one shot.
+  In a live run, over 11 tests in 26 s ($0.08) the agent found that, with rate rises now charged, smaller rises keep
+  more of the bank. It walked the rise down from +3 points to +0.25 (kept 95% → 99%), and the futures confirmed it.
 
 - **Plans** (`sim/src/futures.ts`). `runFast` takes a `DefensePlan`, a list of actions the sim already knows:
   brake, recall, message, raise_rate, borrow_fed, sell_assets. The five old moves are now `PLAYBOOK` plans and give
@@ -83,7 +93,8 @@ the CLI, which returns `structured_output`. A short call takes 3-7 s.
 | `CLAUDE_BIN` | `claude` on PATH | the CLI to run |
 | `CLAUDE_CONFIG_DIR` | the CLI's default | which Claude Code account (set in `.env` for this machine) |
 | `AGENT_MODEL` / `DEPOSITOR_MODELS` | sonnet / haiku,sonnet,opus | |
-| `AGENT_WAIT_MS` | 12000 | how long `run_futures` waits for an agent that is still thinking |
+| `PLANNER_TOOLS` | on | `off`: the defense agent answers in one shot, without the War Room |
+| `AGENT_WAIT_MS` | 40000 (12000 one-shot) | how long `run_futures` waits for an agent that is still thinking |
 | `DEPOSITOR_AGENTS` | on | `off` keeps the LLM depositors off the street |
 | `DEPOSITOR_DELAY_MS` | 3000 | how long after a headline the depositors look |
 | `RUN_MEMORY_DIR` | `.run-memory/` | |

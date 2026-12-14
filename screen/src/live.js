@@ -163,10 +163,15 @@ function onEvent(e) {
       break
     case 'agent_status': {
       const a = { ...snap.agents }
-      a[d.agent] = { ...(a[d.agent] || {}), status: d.status, ms: d.ms, model: d.model, error: d.error }
+      a[d.agent] = { ...(a[d.agent] || {}), status: d.status, ms: d.ms, model: d.model, error: d.error, mode: d.mode ?? a[d.agent]?.mode }
+      if (d.agent === 'planner' && d.status === 'thinking') a.work = [] // a fresh incident: the War Room starts empty
       patch.agents = a
       break
     }
+    case 'agent_work':
+      // The defense agent's tool calls in the War Room, as they happen.
+      patch.agents = { ...snap.agents, work: [...(snap.agents.work || []), d] }
+      break
     case 'redteam':
       patch.agents = { ...snap.agents, redteam: { ...(snap.agents.redteam || {}), status: 'done', rumors: d.rumors || [], ms: d.ms, model: d.model } }
       break

@@ -13,6 +13,7 @@ import type { World } from "../shared/types.ts";
 import type { DefensePlan, PlanAction } from "../sim/src/futures.ts";
 import { askClaude, cap, clamp, MODEL } from "./llm.ts";
 import { memoryText } from "./incidents.ts";
+import { fileURLToPath } from "node:url";
 
 export interface PlannerInput {
   world: World;
@@ -30,7 +31,11 @@ export interface PlannerResult {
   ms: number;
   model: string;
   costUsd?: number;
+  turns?: number;
 }
+
+/** Where the War Room reads the incident and writes its work log (the server owns both files). */
+export interface WarRoom { file: string; log: string }
 
 const MAX_BORROW = 150_000;
 const MAX_SELL = 300_000;
@@ -65,6 +70,19 @@ than the books show. Statements that break this are refused by the bank's Honest
 
 Write 3 clearly different plans that you think can beat the bank's playbook ("Recall + Brake": brake 1/tick,
 recall the post, keep recalling follow-ups). Labels: at most 16 characters, plain words. Rationale: one sentence.`;
+
+/** Added to SYSTEM when the agent works in the War Room (agent/war-room.ts) instead of answering in one shot. */
+export const WAR_ROOM_SYSTEM = `
+
+You are in the War Room and you have tools. Do the work before you answer:
+  1. get_situation to read the incident.
+  2. Draft plans and run each through test_plan. It runs the bank's real simulator in all four futures and shows
+     the playbook's numbers to beat. Read the per-world results: which world does a draft lose, and why?
+  3. Revise and test again: change the actions, amounts and statements based on what the numbers say. Use
+     check_statement on any statement you're unsure of. A refused draft tells you the honest rewrite.
+  4. Stop after about 6-10 tests, or sooner once nothing improves. Submit your 3 best, clearly different plans,
+     exactly as you tested them, with a rationale that cites the test result (for example "4/4, kept 95% vs 91%").
+Be quick: the bank is losing deposits while you work.`;
 
 const ACTION_KINDS = ["brake", "recall", "message", "raise_rate", "borrow_fed", "sell_assets"] as const;
 
@@ -179,18 +197,26 @@ export function vet(raw: any, world: World, trust: TrustData | null): { plans: D
 }
 
 /** Ask Claude for plans, then vet them. Rejects when the call fails: the caller falls back to the playbook. */
-export async function proposePlans(i: PlannerInput, timeoutMs = 25_000): Promise<PlannerResult> {
+export async function proposePlans(i: PlannerInput, timeoutMs = 25_000, warRoom?: WarRoom): Promise<PlannerResult> {
   const r = await askClaude<{ plans: unknown[] }>({
     label: "planner",
-    system: SYSTEM,
-    prompt: situation(i),
+    system: warRoom ? SYSTEM + WAR_ROOM_SYSTEM : SYSTEM,
+    prompt: warRoom ? "A fake headline just landed. Work the incident in the War Room, then submit your plans." : situation(i),
     schema: SCHEMA,
     model: MODEL(),
-    timeoutMs,
+    timeoutMs: warRoom ? Math.max(timeoutMs, 90_000) : timeoutMs,
+    ...(warRoom && {
+      mcpConfig: { mcpServers: { warroom: { command: process.execPath, args: [WAR_ROOM_SCRIPT], env: { WAR_ROOM_FILE: warRoom.file, WAR_ROOM_LOG: warRoom.log } } } },
+      allowedTools: ["mcp__warroom__get_situation", "mcp__warroom__test_plan", "mcp__warroom__check_statement"],
+      maxBudgetUsd: 0.5,
+    }),
   });
+  // The War Room changes nothing here: whatever the agent submits is vetted by code exactly like a one-shot answer.
   const { plans, rejected } = vet(r.data, i.world, i.trust);
-  return { plans, rejected, ms: r.ms, model: r.model, costUsd: r.costUsd };
+  return { plans, rejected, ms: r.ms, model: r.model, costUsd: r.costUsd, turns: r.turns };
 }
+
+const WAR_ROOM_SCRIPT = fileURLToPath(new URL("./war-room.ts", import.meta.url));
 
 /** One-line summary of a plan for logs, the screen and memory. */
 export function describePlan(p: DefensePlan): string {

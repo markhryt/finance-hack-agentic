@@ -10,6 +10,9 @@
 //
 // Every step has a fallback: AGENT=off, a slow call or a bad answer leaves today's playbook in place, and the
 // screen is told (event "agent_status").
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { World } from "../../shared/types.ts";
 import type { TrustData } from "../../agent/index.ts";
 import { trustScore } from "../../agent/index.ts";
@@ -26,7 +29,8 @@ import { armCopycats } from "./copycats.ts";
 type AgentName = "planner" | "redteam" | "reporter";
 const envMs = (name: string, dflt: number) => { const n = Number(process.env[name]); return Number.isFinite(n) && n >= 0 ? n : dflt; };
 /** How long run_futures waits for an agent that is still thinking before it runs the playbook instead. */
-export const AGENT_WAIT_MS = () => envMs("AGENT_WAIT_MS", 12_000);
+// The War Room agent tests drafts before answering (~20-30 s), so it gets longer than a one-shot answer (~7 s).
+export const AGENT_WAIT_MS = () => envMs("AGENT_WAIT_MS", process.env.PLANNER_TOOLS === "off" ? 12_000 : 40_000);
 
 interface Incident {
   id: number;
@@ -46,6 +50,10 @@ interface Incident {
   /** Each depositor agent's latest decision. */
   depositors: Record<string, { name: string; decision: string; verified: boolean }>;
   reported: boolean;
+  /** The War Room's files (when the defense agent works with tools), and the world it was given. */
+  room?: { file: string; log: string; world: World };
+  /** The agent's tool calls in the War Room, as logged. */
+  work: Record<string, unknown>[];
 }
 
 let seq = 0;
@@ -79,6 +87,7 @@ function startRedTeam(inc: Incident) {
       if (cur !== inc) return null;
       inc.redteamResult = res;
       armCopycats(res.second_headline); // COPYCATS=on: they land on the live feed too
+      writeRoom(inc); // the defense agent's tests now face the red team's headlines
       // Does RUN's own (plain-code) trust score catch the red team? Shown on screen, and a cheap eval signal.
       const scored = [
         { scenario: "rumor_worse", ...res.rumor_worse },
@@ -98,23 +107,70 @@ function startRedTeam(inc: Incident) {
     });
 }
 
+/** The defense agent works in the War Room (tools: test drafts in the sim, check statements) unless PLANNER_TOOLS=off. */
+export const warRoomEnabled = () => process.env.PLANNER_TOOLS !== "off";
+
+/** The War Room's incident file: the world as it was when the planner started, plus the red team's headlines when in. */
+function writeRoom(inc: Incident) {
+  if (!inc.room) return;
+  const rumors = inc.redteamResult ? { rumor_worse: inc.redteamResult.rumor_worse, second_headline: inc.redteamResult.second_headline } : undefined;
+  try {
+    fs.writeFileSync(inc.room.file, JSON.stringify({ world: inc.room.world, headline: inc.headline, trust: inc.trust, trace: inc.trace, spike: inc.spike, rumors }));
+  } catch (e) { console.error("[agents] war room file", e); }
+}
+
+/** Tail the War Room's log while the agent works: each tool call becomes an "agent_work" event on screen. */
+function tailRoom(inc: Incident): () => void {
+  let seen = 0;
+  const pump = () => {
+    if (!inc.room || cur !== inc) return;
+    let lines: string[] = [];
+    try { lines = fs.readFileSync(inc.room.log, "utf8").split("\n").filter(Boolean); } catch { return; }
+    for (const l of lines.slice(seen)) {
+      try {
+        const e = JSON.parse(l);
+        inc.work.push(e);
+        emit("agent_work", { agent: "planner", n: inc.work.length, ...e });
+      } catch { /* a half-written line: next pump */ }
+    }
+    seen = lines.length;
+  };
+  const t = setInterval(pump, 400);
+  return () => { clearInterval(t); pump(); };
+}
+
 function startPlanner(inc: Incident) {
   if (!agentEnabled()) { status("planner", "off"); return; }
-  status("planner", "thinking");
-  inc.planner = proposePlans({ world: state.world, headline: inc.headline, trust: inc.trust, trace: inc.trace as any, spike: inc.spike as any })
+  const tools = warRoomEnabled();
+  if (tools) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-war-room-"));
+    inc.room = { file: path.join(dir, "room.json"), log: path.join(dir, "log.jsonl"), world: structuredClone(state.world) };
+    fs.writeFileSync(inc.room.log, "");
+    writeRoom(inc);
+  }
+  status("planner", "thinking", { mode: tools ? "war-room" : "one-shot" });
+  const stopTail = tools ? tailRoom(inc) : () => {};
+  const input = { world: state.world, headline: inc.headline, trust: inc.trust, trace: inc.trace as any, spike: inc.spike as any };
+  inc.planner = proposePlans(input, undefined, inc.room ? { file: inc.room.file, log: inc.room.log } : undefined)
     .then((r) => {
+      stopTail();
       if (cur !== inc) return null;
       inc.plannerResult = r;
-      status("planner", "done", { ms: r.ms, model: r.model });
+      status("planner", "done", { ms: r.ms, model: r.model, tests: inc.work.filter((e) => e.tool === "test_plan").length });
       emit("agent_plans", {
         plans: r.plans.map((p) => ({ id: p.id, label: p.label, summary: describePlan(p), rationale: p.rationale, actions: p.actions })),
         rejected: r.rejected,
         ms: r.ms,
         model: r.model,
+        mode: tools ? "war-room" : "one-shot",
+        tests: inc.work.filter((e) => e.tool === "test_plan").length,
+        turns: r.turns,
+        costUsd: r.costUsd,
       });
       return r;
     })
     .catch((e) => {
+      stopTail();
       if (cur === inc) status("planner", "failed", { error: String(e?.message ?? e).slice(0, 200) });
       return null;
     });
@@ -129,7 +185,7 @@ onEmit((kind, data) => {
     cur = {
       id: ++seq, headline: { text: String(data.text ?? ""), poster: String(data.poster ?? "") },
       trace: null, spike: null, trust: null, redteam: null, redteamResult: null, planner: null, plannerResult: null, tested: [], decision: null,
-      results: [], depositors: {}, reported: false,
+      results: [], depositors: {}, reported: false, work: [],
     };
     startRedTeam(cur);
   } else if (!cur || !state.world.safety) {

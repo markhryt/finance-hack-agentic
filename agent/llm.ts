@@ -46,6 +46,8 @@ export interface AskOptions {
   allowedTools?: string[];
   /** Label for logs. */
   label?: string;
+  /** Hard spending cap for this call (--max-budget-usd): a tool loop can't run away. */
+  maxBudgetUsd?: number;
 }
 
 export interface AskResult<T> {
@@ -77,6 +79,7 @@ export function askClaude<T>(o: AskOptions): Promise<AskResult<T>> {
   ];
   if (o.mcpConfig) args.push("--mcp-config", JSON.stringify(o.mcpConfig));
   if (o.allowedTools?.length) args.push("--allowedTools", o.allowedTools.join(","));
+  if (o.maxBudgetUsd) args.push("--max-budget-usd", String(o.maxBudgetUsd));
   const t0 = performance.now();
   const timeoutMs = o.timeoutMs ?? 30_000;
 
