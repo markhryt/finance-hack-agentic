@@ -10,14 +10,13 @@ const system = arg("--system-prompt");
 const mode = process.env.FAKE_CLAUDE_MODE || "";
 let input = "";
 process.stdin.on("data", (b) => { input += b; });
-// With a War Room in --mcp-config, act like an agent that did the work: start the MCP server, read the situation,
-// test one draft, then answer. Resolves to the test result (or null with no War Room).
-async function useWarRoom() {
+// Start the named MCP server from --mcp-config and return call(method, params), or null when it isn't configured.
+async function mcp(name) {
   const cfg = arg("--mcp-config");
-  const room = cfg && JSON.parse(cfg).mcpServers?.warroom;
-  if (!room) return null;
+  const srv = cfg && JSON.parse(cfg).mcpServers?.[name];
+  if (!srv) return null;
   const { spawn } = await import("node:child_process");
-  const child = spawn(room.command, room.args, { env: { ...process.env, ...room.env }, stdio: ["pipe", "pipe", "inherit"] });
+  const child = spawn(srv.command, srv.args, { env: { ...process.env, ...srv.env }, stdio: ["pipe", "pipe", "inherit"] });
   let buf = "";
   const waiting = new Map();
   child.stdout.on("data", (b) => {
@@ -28,11 +27,35 @@ async function useWarRoom() {
   let id = 0;
   const call = (method, params) => new Promise((res) => { const n = ++id; waiting.set(n, res); child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: n, method, params }) + "\n"); });
   await call("initialize", {});
-  await call("tools/call", { name: "get_situation", arguments: {} });
-  const r = await call("tools/call", { name: "test_plan", arguments: { label: "Draft A", recallFollowups: true, actions: [{ kind: "brake", on: true, maxPerTick: 1 }, { kind: "recall", message: "The post is false." }] } });
-  await call("tools/call", { name: "check_statement", arguments: { text: "ALL DEPOSITS 100% GUARANTEED!" } });
-  child.stdin.end();
-  return JSON.parse(r.result.content[0].text);
+  const tool = async (t, a = {}) => JSON.parse((await call("tools/call", { name: t, arguments: a })).result.content[0].text);
+  return { tool, close: () => child.stdin.end() };
+}
+
+// With a War Room, act like an agent that did the work: read the situation, test one draft, check a statement.
+async function useWarRoom() {
+  const m = await mcp("warroom");
+  if (!m) return null;
+  await m.tool("get_situation");
+  const r = await m.tool("test_plan", { label: "Draft A", recallFollowups: true, actions: [{ kind: "brake", on: true, maxPerTick: 1 }, { kind: "recall", message: "The post is false." }] });
+  await m.tool("check_statement", { text: "ALL DEPOSITS 100% GUARANTEED!" });
+  m.close();
+  return r;
+}
+
+// The incident commander: tries the defense too early (the code refuses it), then runs the beats in order.
+async function command() {
+  const m = await mcp("command");
+  if (!m) return "no tools";
+  const log = [];
+  await m.tool("get_status");
+  log.push((await m.tool("run_beat", { beat: "apply_defense", reason: "Too early on purpose." })).refused ? "refused" : "ran");
+  await m.tool("wait_for", { event: "agent_plans", timeoutSec: 10 });
+  for (const beat of ["run_futures", "trigger_blocked", "apply_defense", "show_diff"]) {
+    const r = await m.tool("run_beat", { beat, reason: `Status says it is time for ${beat}.` });
+    log.push(r.ok ? beat : `${beat}:${r.refused ?? r.error}`);
+  }
+  m.close();
+  return log.join(",");
 }
 
 process.stdin.on("end", async () => {
@@ -48,6 +71,8 @@ process.stdin.on("end", async () => {
         { text: "BREAKING: First City Bank executives pulled their own money Tuesday.", poster: "@desk_k", claimsSource: "Desk" },
       ],
     };
+  } else if (/incident commander/i.test(system)) {
+    out = { summary: `Fake commander: ${await command()}.` };
   } else if (/incident report/i.test(system)) {
     out = process.env.FAKE_REPORT_NUMBERS
       ? { summary: "RUN saved 99% of the bank in 12 futures.", lesson: "Recall early." }

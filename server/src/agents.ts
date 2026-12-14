@@ -316,6 +316,24 @@ export function refusedStatement(): { label: string; text: string; reason: strin
   return cur?.plannerResult?.rejected[0] ?? null;
 }
 
+/** What the incident commander may read about the live incident (server/src/commander.ts get_status). */
+export function incidentStatus() {
+  const inc = cur;
+  if (!inc) return null;
+  return {
+    headline: inc.headline.text,
+    trust: inc.trust ? { score: inc.trust.score, verdict: inc.trust.verdict } : null,
+    spike: inc.spike ? { multiple: inc.spike.multiple ?? null } : null,
+    patientZero: inc.trace ? { panicked: inc.trace.panicked ?? null } : null,
+    redTeam: inc.redteamResult ? "ready" : inc.redteam ? "writing" : "not started",
+    defenseAgent: inc.plannerResult
+      ? { status: "ready", plans: inc.plannerResult.plans.map((p) => p.label), refused: inc.plannerResult.rejected.map((r) => r.label), draftsTested: inc.work.filter((e) => e.tool === "test_plan").length }
+      : { status: inc.planner ? "working" : "not started", draftsTested: inc.work.filter((e) => e.tool === "test_plan").length },
+    futures: inc.results.length ? inc.results.map((r) => ({ plan: r.label, survived: `${r.survived}/${r.worlds}`, keptPct: r.keptPct ?? r.cashPct })) : null,
+    decision: inc.decision ? { plan: inc.decision.label, reason: inc.decision.reason } : null,
+  };
+}
+
 /** For tests. */
 export const _current = () => cur;
 export type { World };

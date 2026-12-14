@@ -7,6 +7,7 @@ import { ARCHIL_OFF, OP_KEY, PORT, PUBLIC_URL, ROOT } from "./config.ts";
 import { engineMode, loadInfo } from "./load.ts";
 import { clients, state } from "./state.ts";
 import { handleDoor, isDoorPath } from "./door.ts";
+import { handleCommand, isCommandPath } from "./commander.ts";
 
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".glb": "model/gltf-binary", ".woff2": "font/woff2" };
 const PAGES: Record<string, string> = { "/join": "phone/index.html", "/op": "phone/op.html" };
@@ -49,6 +50,7 @@ export const server = http.createServer((req, res) => {
     return;
   }
   if (isDoorPath(p)) { handleDoor(req, res, url); return; } // LLM depositor agents' Bank Door (token-checked)
+  if (isCommandPath(p)) { void handleCommand(req, res, url); return; } // the incident commander's tools (token-checked)
   if (p === "/qr.svg") {
     const svg = new QRCode({ content: `${publicOrigin(req)}/join`, padding: 2, width: 320, height: 320, color: "#000000", background: "#ffffff", ecl: "M" }).svg();
     res.writeHead(200, { "content-type": "image/svg+xml", "cache-control": "no-cache" }).end(svg);

@@ -199,7 +199,7 @@ function AgentLine({ name, a }) {
 function Agents({ live }) {
   const ag = live.agents || {}
   const deps = Object.values(ag.depositors || {})
-  if (!ag.redteam && !ag.planner && !deps.length && !ag.report) return null
+  if (!ag.redteam && !ag.planner && !deps.length && !ag.report && !ag.commander) return null
   if (live.diff) return null // the Archil diff drawer takes this spot
   const plans = ag.planner?.plans || []
   const rejected = ag.planner?.rejected || []
@@ -207,6 +207,20 @@ function Agents({ live }) {
   return (
     <section className="hud-agents">
       <div className="hud-label">Agents <span className="hud-agent-note">Claude proposes · code decides</span></div>
+      {ag.commander && (
+        <div className="hud-agent hud-agent-commander">
+          <AgentLine name="Incident commander" a={ag.commander} />
+          {(ag.commander.actions || []).slice(-4).map((a, i) => (
+            <div key={i} className="hud-agent-item">
+              <span className={`hud-tag hud-fg-${a.refused ? 'amber' : a.ok === false ? 'red' : a.ok ? 'green' : 'cyan'}`}>
+                {a.refused ? 'refused' : a.ok === null ? 'running' : a.ok ? 'done' : 'failed'}
+              </span>
+              <b>{str(a.action).replace(/_/g, ' ')}</b> {short(a.refused || a.why, 90)}
+            </div>
+          ))}
+          {ag.commander.summary && <p className="hud-thought">{short(ag.commander.summary, 220)}</p>}
+        </div>
+      )}
       {ag.redteam && (
         <div className="hud-agent">
           <AgentLine name="Red team" a={ag.redteam} />

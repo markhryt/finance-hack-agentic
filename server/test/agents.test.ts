@@ -150,3 +150,39 @@ test("copycats are off by default", async (t) => {
   await new Promise((r) => setTimeout(r, 600));
   assert.equal(screen.events("post").filter((e) => e.data.copycat === true).length, 0);
 });
+
+test("COMMANDER=on: the commander runs the beats itself, in order; the code refuses an early defense", async (t) => {
+  const { screen } = await incident(t, { ...AGENTS_ON, COMMANDER: "on", COMMANDER_DELAY_MS: "50", DEPOSITOR_AGENTS: "off", REPORT_DELAY_MS: "60000", TICK_MS: "250" });
+  // No operator clicks below: the (fake) commander drives the whole response over its MCP tools.
+  const done = await screen.waitForEvent("archil_diff", 20_000).then(() => true, () => false);
+  const end = Date.now() + 10_000;
+  while (!screen.events("commander").some((e) => e.data.status === "done") && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+  const cmd = screen.events("commander");
+  const summary = String(cmd.find((e) => e.data.status === "done")?.data.summary);
+  assert.equal(summary, "Fake commander: refused,run_futures,trigger_blocked,apply_defense,show_diff.");
+  const refused = cmd.find((e) => e.data.refused);
+  assert.equal(refused?.data.action, "apply_defense");
+  assert.match(String(refused?.data.refused), /run the futures first/);
+  assert.ok(done, "the commander got all the way to the diff");
+  assert.ok(screen.events("futures_complete").length === 1 && screen.events("attestation").length === 1);
+  assert.ok(cmd.filter((e) => e.data.ok === true).every((e) => String(e.data.why).length > 0), "every beat carries its reason");
+});
+
+test("commander guardrails: only the four beats, once each, never with RUN off", async () => {
+  const { refusal } = await import("../src/commander.ts");
+  const { state } = await import("../src/state.ts");
+  const s = { id: 1, world: state.world, done: new Set<any>(), seen: new Set<string>(), actions: 0, startedAt: 0 };
+  state.world.safety = true;
+  assert.match(String(refusal("rewind", s)), /not a commander beat/);
+  assert.match(String(refusal("kill_sandbox", s)), /not a commander beat/);
+  assert.match(String(refusal("apply_defense", s)), /futures first/);
+  assert.equal(refusal("run_futures", s), null);
+  s.done.add("run_futures");
+  assert.match(String(refusal("run_futures", s)), /already ran/);
+  s.seen.add("futures_complete");
+  assert.equal(refusal("apply_defense", s), null);
+  assert.match(String(refusal("show_diff", s)), /after the defense/);
+  state.world.safety = false;
+  assert.match(String(refusal("apply_defense", s)), /RUN is off/);
+  assert.match(String(refusal("run_futures", null)), /no incident/);
+});

@@ -99,8 +99,9 @@ Measured by p2 on our real team disk (`aws-us-east-1`) from a Coder workspace, o
 
 ### The agents (Claude proposes, code decides)
 
-A red-team agent writes the follow-up attacks. A defense agent writes up to three plans; code clamps them and the
-Honesty Gate refuses any that overpromise. The vetted plans run as real futures next to the playbook, and code picks
+A red-team agent writes the follow-up attacks. A defense agent works in a War Room, testing its own drafts in the
+simulator before it submits three plans; code clamps them and the Honesty Gate refuses any that overpromise. With
+`COMMANDER=on`, an incident-commander agent runs the whole response itself, within guardrails the server enforces. The vetted plans run as real futures next to the playbook, and code picks
 the winner from the measured results. The bank applies exactly that plan and signs its statement (Ed25519), and three
 depositor agents decide through an MCP "Bank Door" whether to withdraw. Every LLM call goes through the Claude Code
 harness (`claude -p` with a JSON schema), and everything falls back to the playbook. Details, evals and findings:

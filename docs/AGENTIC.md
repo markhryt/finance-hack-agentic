@@ -30,11 +30,24 @@ the CLI, which returns `structured_output`. A short call takes 3-7 s.
 |---|---|---|---|
 | Defense agent | `agent/planner.ts` | sonnet (`AGENT_MODEL`) | MCP War Room (`agent/war-room.ts`): get_situation, test_plan, check_statement |
 | Red team | `agent/redteam.ts` | sonnet (`AGENT_MODEL`) | none: returns headlines as JSON |
+| Incident commander (`COMMANDER=on`) | `server/src/commander.ts` | sonnet (`AGENT_MODEL`) | MCP incident command (`agent/commander-tools.ts`): get_status, wait_for, run_beat |
 | Incident reporter | `agent/reporter.ts` | haiku (`AGENT_FAST_MODEL`) | none: returns a summary and a lesson |
 | Depositor agents ×3 | `server/src/door.ts` | haiku, sonnet, opus (`DEPOSITOR_MODELS`) | MCP Bank Door (`agent/bank-door.ts`) |
 
 ## What each part does
 
+- **The incident commander** (`server/src/commander.ts`, `COMMANDER=on`). Nobody has to click the response beats:
+  1.5 s after a headline lands, a Claude agent takes command with three tools. `get_status` shows the bank, the
+  crowd, RUN's findings, the defense agent's progress and the futures. `wait_for` blocks until something happens
+  (the defense agent's plans, the futures). `run_beat` fires run_futures, trigger_blocked, apply_defense or
+  show_diff, with a reason that goes on screen. The commander decides when; code decides what it may do. The rules
+  are enforced in the server, not the prompt: only those four beats, each once per incident; the BLOCKED stamp and
+  the defense only after the futures report; the diff only after the defense; never with RUN off, after the bank
+  failed or once the world was reset or rewound. The defense applied is still the futures' winner, picked by code.
+  Reset, rewind and the kill test stay with the humans. Capped at $0.75 and 3 minutes per incident. Live run, with
+  nobody at the controls after the headline: the commander waited for the War Room's plans (23 s), then fired all four
+  beats in 7 s, each with a reason citing live numbers ("25 in line, cash down to 57%, trust score 14 (likely fake).
+  Testing 3 defense plans in 20 futures now."). The defense landed 27 s after the headline, and the bank survived.
 - **The War Room** (`agent/war-room.ts`). The defense agent doesn't answer in one shot; it does the work. It reads the
   incident (`get_situation`), drafts plans and runs each one through the bank's real simulator in all four futures
   (`test_plan`), against the red team's headlines once they're in, next to the playbook's numbers to beat. It checks
@@ -93,6 +106,7 @@ the CLI, which returns `structured_output`. A short call takes 3-7 s.
 | `CLAUDE_BIN` | `claude` on PATH | the CLI to run |
 | `CLAUDE_CONFIG_DIR` | the CLI's default | which Claude Code account (set in `.env` for this machine) |
 | `AGENT_MODEL` / `DEPOSITOR_MODELS` | sonnet / haiku,sonnet,opus | |
+| `COMMANDER` | off | `on`: the incident commander runs the response beats itself |
 | `PLANNER_TOOLS` | on | `off`: the defense agent answers in one shot, without the War Room |
 | `AGENT_WAIT_MS` | 40000 (12000 one-shot) | how long `run_futures` waits for an agent that is still thinking |
 | `DEPOSITOR_AGENTS` | on | `off` keeps the LLM depositors off the street |

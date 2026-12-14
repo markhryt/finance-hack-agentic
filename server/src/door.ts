@@ -22,6 +22,7 @@ export const DOOR_TOKEN = randomBytes(16).toString("hex");
 let doorUrl = "";
 /** Called once the server listens (index.ts): where the Bank Door MCP server reaches us. */
 export const setDoorUrl = (u: string) => { doorUrl = u; };
+export const getDoorUrl = () => doorUrl;
 
 const enabled = () => agentEnabled() && process.env.DEPOSITOR_AGENTS !== "off";
 const models = () => (process.env.DEPOSITOR_MODELS || "haiku,sonnet,opus").split(",").map((s) => s.trim()).filter(Boolean);

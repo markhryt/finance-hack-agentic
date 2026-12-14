@@ -136,6 +136,7 @@
 .hud-agent-item { margin-top: 6px; font-size: 13px; line-height: 1.35; color: var(--ink); }
 .hud-agent-item b { font-weight: 700; margin-right: 4px; }
 .hud-agent-applied { color: var(--gold); }
+.hud-agent-commander { border-left: 2px solid var(--cyan, #4dd); padding-left: 8px; }
 .hud-agent-report { border-left: 2px solid var(--gold); padding-left: 8px; }
 .hud-chip { display: inline-block; min-width: 26px; margin-right: 6px; font-weight: 700; }
 .hud-depositor { margin-top: 8px; font-size: 13px; }

@@ -29,7 +29,7 @@ const noIncident = () => ({
   rewind: null,     // { branch, fromCheckpoint, ms, restoredTick, mode }
   failed: false,    // the bank died
   // The agents (server/src/agents.ts, server/src/door.ts): Claude Code sessions that propose; code decides.
-  agents: { redteam: null, planner: null, defense: null, attestation: null, depositors: {}, copycats: [], report: null },
+  agents: { redteam: null, planner: null, defense: null, attestation: null, depositors: {}, copycats: [], report: null, commander: null },
 })
 
 let snap = {
@@ -166,6 +166,19 @@ function onEvent(e) {
       a[d.agent] = { ...(a[d.agent] || {}), status: d.status, ms: d.ms, model: d.model, error: d.error, mode: d.mode ?? a[d.agent]?.mode }
       if (d.agent === 'planner' && d.status === 'thinking') a.work = [] // a fresh incident: the War Room starts empty
       patch.agents = a
+      break
+    }
+    case 'commander': {
+      // The incident commander: its status, and each beat it fired (or was refused) with its reason.
+      const c = snap.agents.commander || { status: 'thinking', actions: [] }
+      const next = { ...c, actions: [...(c.actions || [])] }
+      if (d.status) Object.assign(next, { status: d.status, summary: d.summary ?? next.summary, error: d.error, model: d.model ?? next.model })
+      if (d.action) {
+        const i = next.actions.findIndex((a) => a.action === d.action && a.ok === null)
+        if (i >= 0) next.actions[i] = d; else next.actions.push(d)
+      }
+      if (d.status === 'thinking') next.actions = []
+      patch.agents = { ...snap.agents, commander: next }
       break
     }
     case 'agent_work':
