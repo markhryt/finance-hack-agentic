@@ -131,6 +131,7 @@ the CLI, which returns `structured_output`. A short call takes 3-7 s.
 | `DEPOSITOR_AGENTS` | on | `off` keeps the LLM depositors off the street |
 | `DEPOSITOR_DELAY_MS` | 3000 | how long after a headline the depositors look |
 | `RUN_MEMORY_DIR` | `.run-memory/` | |
+| `DEPOSITOR_UNINSURED` | off | `on`: Max holds $300k and Zoe $400k, above the insured limit (the SVB experiment) |
 | `DOOR_FEED` | full | `rumors`: read_news leaves out posts from known outlets (an experiment) |
 | `REPORT_DELAY_MS` | 10000 | how long after the defense the incident report is written |
 | `COPYCATS` / `COPYCAT_DELAYS_MS` | off / 9000,16000 | the red team's headlines on the live feed |
@@ -161,8 +162,15 @@ Measured on Dec 13 with sonnet, 3 incidents (seeds 1, 7, 42), local sim:
    posts were seconds old and that the AP feed showed normal deposits. The calm wire posts aren't the cause:
    with `DOOR_FEED=rumors` (read_news leaves out known outlets, so only the rumors and copycats are left) all three
    still stayed in every round, RUN on and off. What they cite every time is that the posts can't be verified and
-   that $20,000 is well inside the $250,000 insured limit. That's the rational answer for an insured depositor, which
-   points at the next experiment: an uninsured balance (the SVB case, a business holding payroll far above the limit).
+   that $20,000 is well inside the $250,000 insured limit. That's the rational answer for an insured depositor, so the
+   next experiment was an uninsured balance (`DEPOSITOR_UNINSURED=on`: the SVB case). Max held a $300k business
+   account and Zoe $400k of payroll, both far above the limit. They still stayed in every round, copycats included.
+   In the RUN-off replay the bank failed at 70 s while Zoe, with $400k uninsured, was still "staying and checking".
+   (Max has no check_account tool, so he never saw his balance; Zoe did.) So the calm isn't insurance math. **The
+   agents judge whether the rumor is true, never whether the run is real.** `check_account` shows the line growing,
+   and a bank run is self-fulfilling whatever the rumor's truth, but no agent acted on it. For the pitch, that means
+   these agents won't stampede on a lie, and they also won't get out of a real run in time. Verification protects
+   them from fake news, but it does nothing when the crowd moves anyway. Both are reasons a bank wants RUN.
 2. **Rate rises used to be free (fixed).** Every winning agent plan raised the deposit rate, because the extra
    interest never showed up in a 55-second horizon. Now `keptPct` is charged one year of the extra interest on the
    deposits left (`extraInterest`). After the fix the agent still beat the playbook 3/3, by a smaller margin

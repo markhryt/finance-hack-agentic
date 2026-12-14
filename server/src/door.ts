@@ -55,11 +55,20 @@ const isAgentId = (id: string) => PERSONAS.some((p) => p.id === id);
 type Dep = Depositor & { agent?: boolean; queuedAtTick?: number | null; committed?: boolean };
 
 /** Put the three agents on the street (idempotent). Called for every new world. */
+/**
+ * DEPOSITOR_UNINSURED=on: the SVB case. Max holds a $300k business operating account and Zoe $400k of payroll, both
+ * above the $250k insured limit, so a failed bank would cost them real money. Ava stays at $20k (insured). An
+ * experiment: does the agents' calm come from the insurance math?
+ */
+export const UNINSURED_BALANCES: Record<string, number> = { "ai-max": 300_000, "ai-zoe": 400_000 };
+export const personaBalance = (p: { id: string; balance: number }) =>
+  process.env.DEPOSITOR_UNINSURED === "on" ? UNINSURED_BALANCES[p.id] ?? p.balance : p.balance;
+
 export function seatAgents(w: World = state.world) {
   if (!enabled()) return;
   for (const p of PERSONAS) {
     if (w.depositors.some((d) => d.id === p.id)) continue;
-    const d: Dep = { id: p.id, name: p.name, balance: p.balance, fear: 0.05, status: "calm", hasPass: p.hasPass, isJudge: true, friends: [], readPostIds: [], queuedAtTick: null, agent: true };
+    const d: Dep = { id: p.id, name: p.name, balance: personaBalance(p), fear: 0.05, status: "calm", hasPass: p.hasPass, isJudge: true, friends: [], readPostIds: [], queuedAtTick: null, agent: true };
     w.depositors.push(d);
   }
 }
