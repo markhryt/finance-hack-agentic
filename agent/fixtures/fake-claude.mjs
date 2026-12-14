@@ -71,6 +71,13 @@ process.stdin.on("end", async () => {
         { text: "BREAKING: First City Bank executives pulled their own money Tuesday.", poster: "@desk_k", claimsSource: "Desk" },
       ],
     };
+  } else if (/RUN's investigator/.test(system)) {
+    const m = await mcp("investigate");
+    const posts = m ? await m.tool("list_posts") : [];
+    const scary = posts.find((p) => /BREAKING/.test(p.text)) ?? posts.at(-1);
+    if (m && scary) await m.tool("who_read", { postId: scary.id });
+    m?.close();
+    out = { originPostId: process.env.FAKE_BAD_ORIGIN ? "post-999" : scary?.id ?? "none", verdict: "likely_fake", confidence: 3, evidence: [`list_posts: ${scary?.poster} posted it.`] };
   } else if (/incident commander/i.test(system)) {
     out = { summary: `Fake commander: ${await command()}.` };
   } else if (/incident report/i.test(system)) {

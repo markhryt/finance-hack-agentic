@@ -20,13 +20,15 @@ import { agentEnabled } from "../../agent/llm.ts";
 import { describePlan, proposePlans, type PlannerResult } from "../../agent/planner.ts";
 import { attack, type RedTeamResult } from "../../agent/redteam.ts";
 import { rememberIncident, rememberLesson } from "../../agent/incidents.ts";
+import { investigate, type Investigation, type Snapshot } from "../../agent/investigator.ts";
+import { TICK_MS } from "./config.ts";
 import { templateReport, writeReport, type IncidentFacts, type Report } from "../../agent/reporter.ts";
 import type { DefensePlan, ScenarioRumor } from "../../sim/src/futures.ts";
 import { emit, onEmit, state } from "./state.ts";
 import { moderate } from "./moderation.ts";
 import { armCopycats } from "./copycats.ts";
 
-type AgentName = "planner" | "redteam" | "reporter";
+type AgentName = "planner" | "redteam" | "reporter" | "investigator";
 const envMs = (name: string, dflt: number) => { const n = Number(process.env[name]); return Number.isFinite(n) && n >= 0 ? n : dflt; };
 /** How long run_futures waits for an agent that is still thinking before it runs the playbook instead. */
 // The War Room agent tests drafts before answering (~20-30 s), so it gets longer than a one-shot answer (~7 s).
@@ -54,6 +56,8 @@ interface Incident {
   room?: { file: string; log: string; world: World };
   /** The agent's tool calls in the War Room, as logged. */
   work: Record<string, unknown>[];
+  investigating?: boolean;
+  investigation?: Investigation;
 }
 
 let seq = 0;
@@ -119,24 +123,57 @@ function writeRoom(inc: Incident) {
   } catch (e) { console.error("[agents] war room file", e); }
 }
 
-/** Tail the War Room's log while the agent works: each tool call becomes an "agent_work" event on screen. */
-function tailRoom(inc: Incident): () => void {
+/** Tail an agent's tool-call log while it works: each call becomes an "agent_work" event on screen. */
+function tailLog(inc: Incident, file: string, agent: "planner" | "investigator", onEntry: (e: Record<string, unknown>) => void): () => void {
   let seen = 0;
+  let n = 0;
   const pump = () => {
-    if (!inc.room || cur !== inc) return;
+    if (cur !== inc) return;
     let lines: string[] = [];
-    try { lines = fs.readFileSync(inc.room.log, "utf8").split("\n").filter(Boolean); } catch { return; }
+    try { lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean); } catch { return; }
     for (const l of lines.slice(seen)) {
       try {
         const e = JSON.parse(l);
-        inc.work.push(e);
-        emit("agent_work", { agent: "planner", n: inc.work.length, ...e });
+        onEntry(e);
+        emit("agent_work", { agent, n: ++n, ...e });
       } catch { /* a half-written line: next pump */ }
     }
     seen = lines.length;
   };
   const t = setInterval(pump, 400);
   return () => { clearInterval(t); pump(); };
+}
+const tailRoom = (inc: Incident) => tailLog(inc, inc.room!.log, "planner", (e) => inc.work.push(e));
+
+/** The investigator digs into the feed once RUN's Patient Zero trace fires (INVESTIGATOR=off turns it off). */
+export const investigatorEnabled = () => process.env.INVESTIGATOR !== "off";
+
+function startInvestigator(inc: Incident) {
+  if (!agentEnabled() || !investigatorEnabled() || inc.investigating) return;
+  inc.investigating = true;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "run-investigate-"));
+  const files = { file: path.join(dir, "snapshot.json"), log: path.join(dir, "log.jsonl") };
+  fs.writeFileSync(files.log, "");
+  const w = state.world;
+  const snap: Snapshot = {
+    posts: w.posts.map((p) => ({ id: p.id, text: p.text, poster: p.poster, claimsSource: p.claimsSource, postedAt: p.postedAt, copiedBy: [...(p.copiedBy ?? [])] })),
+    depositors: w.depositors.map((d) => ({ id: d.id, status: d.status, friends: [...(d.friends ?? [])], readPostIds: [...(d.readPostIds ?? [])] })),
+    tick: w.tick, tickMs: TICK_MS,
+  };
+  status("investigator", "thinking");
+  const stop = tailLog(inc, files.log, "investigator", () => {});
+  investigate(snap, inc.trust?.score ?? null, files)
+    .then((r) => {
+      stop();
+      if (cur !== inc) return;
+      inc.investigation = r;
+      status("investigator", "done", { ms: r.ms, model: r.model });
+      emit("investigation", { ...r, trustScore: inc.trust?.score ?? null });
+    })
+    .catch((e) => {
+      stop();
+      if (cur === inc) status("investigator", "failed", { error: String(e?.message ?? e).slice(0, 200) });
+    });
 }
 
 function startPlanner(inc: Incident) {
@@ -194,6 +231,7 @@ onEmit((kind, data) => {
     cur.spike = data;
   } else if (kind === "trace") {
     cur.trace = data;
+    startInvestigator(cur);
   } else if (kind === "trust" && !cur.planner) {
     cur.trust = data as unknown as TrustData;
     startPlanner(cur);
@@ -326,6 +364,9 @@ export function incidentStatus() {
     spike: inc.spike ? { multiple: inc.spike.multiple ?? null } : null,
     patientZero: inc.trace ? { panicked: inc.trace.panicked ?? null } : null,
     redTeam: inc.redteamResult ? "ready" : inc.redteam ? "writing" : "not started",
+    investigator: inc.investigation
+      ? { origin: `${inc.investigation.originPostId} by ${inc.investigation.originPoster}`, verdict: inc.investigation.verdict, confidence: inc.investigation.confidence, disagreesWithTrustScore: inc.investigation.disagreesWithTrustScore }
+      : inc.investigating ? "investigating" : "not started",
     defenseAgent: inc.plannerResult
       ? { status: "ready", plans: inc.plannerResult.plans.map((p) => p.label), refused: inc.plannerResult.rejected.map((r) => r.label), draftsTested: inc.work.filter((e) => e.tool === "test_plan").length }
       : { status: inc.planner ? "working" : "not started", draftsTested: inc.work.filter((e) => e.tool === "test_plan").length },

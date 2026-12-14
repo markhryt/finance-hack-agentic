@@ -199,7 +199,7 @@ function AgentLine({ name, a }) {
 function Agents({ live }) {
   const ag = live.agents || {}
   const deps = Object.values(ag.depositors || {})
-  if (!ag.redteam && !ag.planner && !deps.length && !ag.report && !ag.commander) return null
+  if (!ag.redteam && !ag.planner && !deps.length && !ag.report && !ag.commander && !ag.investigator) return null
   if (live.diff) return null // the Archil diff drawer takes this spot
   const plans = ag.planner?.plans || []
   const rejected = ag.planner?.rejected || []
@@ -219,6 +219,28 @@ function Agents({ live }) {
             </div>
           ))}
           {ag.commander.summary && <p className="hud-thought">{short(ag.commander.summary, 220)}</p>}
+        </div>
+      )}
+      {ag.investigator && (
+        <div className="hud-agent">
+          <AgentLine name="Investigator" a={ag.investigator} />
+          {!ag.investigation && (ag.invWork || []).length > 0 && (
+            <div className="hud-agent-item hud-agent-meta">
+              {(ag.invWork || []).map((e) => str(e.tool).replace(/_/g, ' ')).join(' → ')}
+            </div>
+          )}
+          {ag.investigation && (
+            <>
+              <div className="hud-agent-item">
+                <span className={`hud-tag hud-fg-${ag.investigation.verdict === 'likely_fake' ? 'red' : ag.investigation.verdict === 'credible' ? 'green' : 'amber'}`}>
+                  {str(ag.investigation.verdict).replace('_', ' ')} · {Math.round(num(ag.investigation.confidence) * 100)}%
+                </span>
+                started by <b>{str(ag.investigation.originPoster)}</b>
+                {ag.investigation.disagreesWithTrustScore && <span className="hud-tag hud-fg-amber">disagrees with trust score: check</span>}
+              </div>
+              {(ag.investigation.evidence || []).slice(0, 2).map((e, i) => <p key={i} className="hud-thought">{short(e, 140)}</p>)}
+            </>
+          )}
         </div>
       )}
       {ag.redteam && (

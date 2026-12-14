@@ -29,7 +29,7 @@ const noIncident = () => ({
   rewind: null,     // { branch, fromCheckpoint, ms, restoredTick, mode }
   failed: false,    // the bank died
   // The agents (server/src/agents.ts, server/src/door.ts): Claude Code sessions that propose; code decides.
-  agents: { redteam: null, planner: null, defense: null, attestation: null, depositors: {}, copycats: [], report: null, commander: null },
+  agents: { redteam: null, planner: null, defense: null, attestation: null, depositors: {}, copycats: [], report: null, commander: null, investigation: null },
 })
 
 let snap = {
@@ -165,6 +165,7 @@ function onEvent(e) {
       const a = { ...snap.agents }
       a[d.agent] = { ...(a[d.agent] || {}), status: d.status, ms: d.ms, model: d.model, error: d.error, mode: d.mode ?? a[d.agent]?.mode }
       if (d.agent === 'planner' && d.status === 'thinking') a.work = [] // a fresh incident: the War Room starts empty
+      if (d.agent === 'investigator' && d.status === 'thinking') { a.invWork = []; a.investigation = null }
       patch.agents = a
       break
     }
@@ -182,8 +183,12 @@ function onEvent(e) {
       break
     }
     case 'agent_work':
-      // The defense agent's tool calls in the War Room, as they happen.
-      patch.agents = { ...snap.agents, work: [...(snap.agents.work || []), d] }
+      // Tool calls as they happen: the defense agent's War Room tests, the investigator's digging.
+      if (d.agent === 'investigator') patch.agents = { ...snap.agents, invWork: [...(snap.agents.invWork || []), d] }
+      else patch.agents = { ...snap.agents, work: [...(snap.agents.work || []), d] }
+      break
+    case 'investigation':
+      patch.agents = { ...snap.agents, investigation: d }
       break
     case 'redteam':
       patch.agents = { ...snap.agents, redteam: { ...(snap.agents.redteam || {}), status: 'done', rumors: d.rumors || [], ms: d.ms, model: d.model } }

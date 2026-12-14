@@ -185,3 +185,26 @@ test("War Room: test_plan runs the sim in four futures and compares to the playb
   assert.equal(log[1].refused !== undefined, true);
   void callTool;
 });
+
+test("investigator: tools read the snapshot; code checks the origin and flags disagreement with the trust score", async () => {
+  const { tools, checkReport } = await import("./investigator.ts");
+  const w = liveWorld();
+  const snap = { posts: w.posts, depositors: w.depositors, tick: w.tick, tickMs: 250 };
+  const fake = w.posts.at(-1);
+  const posts = tools.list_posts(snap);
+  assert.equal(posts.length, w.posts.length);
+  const read = tools.who_read(snap, { postId: fake.id });
+  assert.ok(read.readers > 0 && read.readers <= read.of);
+  assert.throws(() => tools.who_read(snap, { postId: "nope" }), /no post/);
+  assert.equal(tools.poster_history(snap, { handle: "@Reuters" }).verifiedOutlet, true);
+  assert.equal(tools.check_source(snap, { source: "Reuters", postId: fake.id }).knownOutletAccount, "@reuters");
+  assert.equal(tools.search_hoaxes(snap, { text: "Metro Bank is going bust, empty your safety deposit box" })[0]!.event, "Metro Bank WhatsApp rumours");
+
+  const ok = checkReport({ originPostId: fake.id, verdict: "likely_fake", confidence: 7, evidence: ["a", "b", "c", "d", "e"] }, snap, 14);
+  assert.equal(ok.confidence, 1);
+  assert.equal(ok.evidence.length, 4);
+  assert.equal(ok.disagreesWithTrustScore, false);
+  assert.equal(checkReport({ originPostId: fake.id, verdict: "credible", confidence: 0.8, evidence: [] }, snap, 14).disagreesWithTrustScore, true);
+  assert.equal(checkReport({ originPostId: fake.id, verdict: "unverified", confidence: 0.5, evidence: [] }, snap, 14).disagreesWithTrustScore, false);
+  assert.throws(() => checkReport({ originPostId: "post-999", verdict: "likely_fake" }, snap, 14), /doesn't exist/);
+});

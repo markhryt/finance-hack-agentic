@@ -33,7 +33,7 @@ test("agents on: plans and red-team headlines reach the futures, the refused pla
   // The defense agent worked in the War Room: its tool calls reached the screen as they happened, and the plan it
   // submitted cites the test it ran (the fake CLI really drives the War Room over MCP).
   assert.equal(plans.data.mode, "war-room");
-  const work = screen.events("agent_work");
+  const work = screen.events("agent_work").filter((e) => e.data.agent === "planner");
   assert.deepEqual(work.map((e) => e.data.tool), ["get_situation", "test_plan", "check_statement"]);
   assert.equal(work[1]!.data.worlds, 4);
   assert.equal(plans.data.tests, 1);
@@ -65,6 +65,13 @@ test("agents on: plans and red-team headlines reach the futures, the refused pla
   assert.ok(signed);
   // No measured winner → the playbook default ran, so no "defense" event claims an agent plan was applied.
   assert.equal(screen.events("defense").length, 0);
+
+  // The investigator dug into the feed with its tools and named a real post as the origin.
+  const inv = await screen.waitForEvent("investigation", 8000);
+  assert.match(String(inv.data.originPostId), /^post-/);
+  assert.equal(inv.data.verdict, "likely_fake");
+  assert.equal(inv.data.confidence, 1, "the fake's confidence of 3 was clamped");
+  assert.ok(screen.events("agent_work").some((e) => e.data.agent === "investigator" && e.data.tool === "who_read"));
 
   // The incident report: written by the agent, fact-checked, shown.
   const report = await screen.waitForEvent("incident_report", 8000);
@@ -185,4 +192,13 @@ test("commander guardrails: only the four beats, once each, never with RUN off",
   state.world.safety = false;
   assert.match(String(refusal("apply_defense", s)), /RUN is off/);
   assert.match(String(refusal("run_futures", null)), /no incident/);
+});
+
+test("an investigator that names a post that doesn't exist is refused", async (t) => {
+  const { screen } = await incident(t, { ...AGENTS_ON, FAKE_BAD_ORIGIN: "1", DEPOSITOR_AGENTS: "off" });
+  const end = Date.now() + 8000;
+  while (!screen.events("agent_status").some((e) => e.data.agent === "investigator" && e.data.status === "failed") && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+  const failed = screen.events("agent_status").find((e) => e.data.agent === "investigator" && e.data.status === "failed");
+  assert.match(String(failed?.data.error), /doesn't exist/);
+  assert.equal(screen.events("investigation").length, 0);
 });

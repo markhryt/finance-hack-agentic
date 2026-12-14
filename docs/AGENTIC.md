@@ -30,12 +30,23 @@ the CLI, which returns `structured_output`. A short call takes 3-7 s.
 |---|---|---|---|
 | Defense agent | `agent/planner.ts` | sonnet (`AGENT_MODEL`) | MCP War Room (`agent/war-room.ts`): get_situation, test_plan, check_statement |
 | Red team | `agent/redteam.ts` | sonnet (`AGENT_MODEL`) | none: returns headlines as JSON |
+| Investigator | `agent/investigator.ts` | sonnet (`AGENT_MODEL`) | MCP over a feed snapshot: list_posts, who_read, poster_history, check_source, search_hoaxes |
 | Incident commander (`COMMANDER=on`) | `server/src/commander.ts` | sonnet (`AGENT_MODEL`) | MCP incident command (`agent/commander-tools.ts`): get_status, wait_for, run_beat |
 | Incident reporter | `agent/reporter.ts` | haiku (`AGENT_FAST_MODEL`) | none: returns a summary and a lesson |
 | Depositor agents ×3 | `server/src/door.ts` | haiku, sonnet, opus (`DEPOSITOR_MODELS`) | MCP Bank Door (`agent/bank-door.ts`) |
 
 ## What each part does
 
+- **The investigator** (`agent/investigator.ts`). When RUN's Patient Zero trace fires, a Claude agent works the
+  rumor like an analyst, over a snapshot of the feed and the street. It lists the posts, sees who read what and how it
+  spread through friends, checks the poster's history, checks whether the outlet a post name-drops actually said it,
+  and compares the post with 21 known bank-run hoaxes. It reports the origin post, a verdict (likely fake /
+  unverified / credible), a confidence and 2-4 evidence lines. Code checks it: the origin must be a real post (else the
+  report is refused), confidence and evidence are capped, and a verdict that contradicts RUN's rule-based trust score
+  (fake vs credible) is flagged on screen for a human. It is advice: it never changes the trust score or the defense.
+  The commander sees it in `get_status`. Live: 6 tool calls in 7 s ($0.02), origin `@newsflash_24`, likely fake
+  (0.85). Its evidence included "Reuters' only post says regional liquidity ratios remain normal and shares 0 words
+  with post-7". `INVESTIGATOR=off` turns it off.
 - **The incident commander** (`server/src/commander.ts`, `COMMANDER=on`). Nobody has to click the response beats:
   1.5 s after a headline lands, a Claude agent takes command with three tools. `get_status` shows the bank, the
   crowd, RUN's findings, the defense agent's progress and the futures. `wait_for` blocks until something happens
@@ -106,6 +117,7 @@ the CLI, which returns `structured_output`. A short call takes 3-7 s.
 | `CLAUDE_BIN` | `claude` on PATH | the CLI to run |
 | `CLAUDE_CONFIG_DIR` | the CLI's default | which Claude Code account (set in `.env` for this machine) |
 | `AGENT_MODEL` / `DEPOSITOR_MODELS` | sonnet / haiku,sonnet,opus | |
+| `INVESTIGATOR` | on | `off`: no investigator agent |
 | `COMMANDER` | off | `on`: the incident commander runs the response beats itself |
 | `PLANNER_TOOLS` | on | `off`: the defense agent answers in one shot, without the War Room |
 | `AGENT_WAIT_MS` | 40000 (12000 one-shot) | how long `run_futures` waits for an agent that is still thinking |
