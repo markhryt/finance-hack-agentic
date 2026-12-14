@@ -10,6 +10,7 @@ import { handleAutoplay } from "./autoplay.ts";
 import { moderate } from "./moderation.ts";
 import { startIncident } from "./ladder.ts";
 import { recordRecall } from "./ladder-end.ts";
+import { defenseApplied, headlineLanded, resetCopycats } from "./copycats.ts";
 import { agentsInPlay, decision, futuresOptions, refusedStatement, resetAgents } from "./agents.ts";
 import { defenseRound, resetDepositorAgents, seatAgents, signCurrentStatement } from "./door.ts";
 
@@ -92,6 +93,7 @@ export function resetWorld(newSeed?: number) {
   state.lastHeadline = { text: BACKUP_HEADLINE, poster: "@newsflash_24" };
   resetAgents();
   resetDepositorAgents();
+  resetCopycats();
   seatAgents(state.world);
   onWorldReplaced("reset");
   engine.onReset?.(state.world);
@@ -110,6 +112,8 @@ export async function shock(text: string, poster: string) {
   await soft("engine.onShock", engine.onShock?.(state.world, { text, poster }));
   if (ep !== epoch) throw new Refused("world changed"); // reset or rewind while we waited
   sim.injectHeadline(state.world, text, poster);
+  resetCopycats(); // a new headline: the red team writes a new attack for it
+  headlineLanded();
   emit("post", postPayload(state.world, text, poster));
   emit("spike", spikePayload(state.world));
   fireHeadline({ text, poster, world: state.world });
@@ -158,6 +162,7 @@ const opHandlers: { [K in OpMsg["t"]]: (m: Extract<OpMsg, { t: K }>) => Promise<
     emit("brake", { on: w.bank.brakeOn });
     if (plan) emit("defense", { move: plan.label, source: plan.source ?? "playbook", actions: plan.actions, reason: d!.reason });
     if (recalled) recordRecall(w); // ladder step 4, before the post-brake checkpoint so the disk holds it
+    defenseApplied(plan ? plan.recallFollowups === true : true); // copycats that land from now on get recalled (or not)
     signCurrentStatement(w); // Verified Pass: the statement is signed, rides onto the disk, and agents can verify it
     defenseRound(); // LLM depositors still at the bank look again
     await soft("engine.onDefense(post)", engine.onDefense?.(w, "post", plan
@@ -192,6 +197,7 @@ const opHandlers: { [K in OpMsg["t"]]: (m: Extract<OpMsg, { t: K }>) => Promise<
     onWorldReplaced("rewind");
     startIncident(restored); // clears any ladder the restored world carried and restarts the Headline clock
     sim.injectHeadline(restored, state.lastHeadline.text, state.lastHeadline.poster);
+    headlineLanded(); // the same copycats land at the same times; with RUN off nobody recalls them
     emit("post", postPayload(restored, state.lastHeadline.text, state.lastHeadline.poster)); // replay: the ticker slams again
     emit("spike", spikePayload(restored));
   })),

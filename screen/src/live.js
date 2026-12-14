@@ -29,7 +29,7 @@ const noIncident = () => ({
   rewind: null,     // { branch, fromCheckpoint, ms, restoredTick, mode }
   failed: false,    // the bank died
   // The agents (server/src/agents.ts, server/src/door.ts): Claude Code sessions that propose; code decides.
-  agents: { redteam: null, planner: null, defense: null, attestation: null, depositors: {} },
+  agents: { redteam: null, planner: null, defense: null, attestation: null, depositors: {}, copycats: [] },
 })
 
 let snap = {
@@ -109,8 +109,11 @@ function onEvent(e) {
   const patch = { log: [...snap.log.slice(-29), e] }
   switch (e.kind) {
     case 'post':
-      patch.headline = d
+      // A copycat (the red team's headline on the live feed) doesn't replace the headline banner: the panel lists it.
+      if (d.copycat) patch.agents = { ...snap.agents, copycats: [...(snap.agents.copycats || []), { ...d, recalled: false }] }
+      else patch.headline = d
       break
+
     case 'spike':
       // The server sends a bare one first; RUN's detector follows with the real numbers (detected: true).
       if (d.detected || !snap.spike) patch.spike = d
@@ -138,7 +141,9 @@ function onEvent(e) {
       patch.blocked = { ...d, claim: d.claim ?? d.draft ?? '', rewritten: d.rewritten ?? d.rewrite ?? '' }
       break
     case 'recall':
-      patch.recall = { ...d, count: d.count ?? d.passHolders ?? 0 }
+      // A copycat's recall marks it on the agents panel; it doesn't replay the big recall wave.
+      if (d.copycat) patch.agents = { ...snap.agents, copycats: (snap.agents.copycats || []).map((c) => c.id === d.postId ? { ...c, recalled: true } : c) }
+      else patch.recall = { ...d, count: d.count ?? d.passHolders ?? 0 }
       break
     case 'brake':
       patch.brake = { ...d, on: d.on ?? d.brakeOn ?? true }

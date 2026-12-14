@@ -210,7 +210,13 @@ function Agents({ live }) {
       {ag.redteam && (
         <div className="hud-agent">
           <AgentLine name="Red team" a={ag.redteam} />
-          {rumors.slice(0, 2).map((r, i) => (
+          {(ag.copycats || []).map((c) => (
+            <div key={c.id} className="hud-agent-item">
+              <span className={`hud-tag hud-fg-${c.recalled ? 'green' : 'red'}`}>{c.recalled ? 'recalled' : 'on the feed'}</span>
+              {short(c.text, 80)}
+            </div>
+          ))}
+          {!(ag.copycats || []).length && rumors.slice(0, 2).map((r, i) => (
             <div key={i} className="hud-agent-item">
               <span className={`hud-chip hud-fg-${VERDICT_TONE[str(r.verdict)] || 'amber'}`}>{Math.round(num(r.trustScore))}</span>
               {short(r.text, 96)}

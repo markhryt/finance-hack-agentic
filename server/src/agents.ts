@@ -20,6 +20,7 @@ import { rememberIncident } from "../../agent/incidents.ts";
 import type { DefensePlan, ScenarioRumor } from "../../sim/src/futures.ts";
 import { emit, onEmit, state } from "./state.ts";
 import { moderate } from "./moderation.ts";
+import { armCopycats } from "./copycats.ts";
 
 type AgentName = "planner" | "redteam";
 const envMs = (name: string, dflt: number) => { const n = Number(process.env[name]); return Number.isFinite(n) && n >= 0 ? n : dflt; };
@@ -71,6 +72,7 @@ function startRedTeam(inc: Incident) {
       if (!ok(res.rumor_worse) || !second.length) throw new Error("red team headlines failed moderation");
       if (cur !== inc) return null;
       inc.redteamResult = res;
+      armCopycats(res.second_headline); // COPYCATS=on: they land on the live feed too
       // Does RUN's own (plain-code) trust score catch the red team? Shown on screen, and a cheap eval signal.
       const scored = [
         { scenario: "rumor_worse", ...res.rumor_worse },
@@ -115,6 +117,7 @@ function startPlanner(inc: Incident) {
 // RUN's own events drive the agents. Only while RUN is on: the rewind replay (RUN off) has no bodyguard.
 onEmit((kind, data) => {
   if (kind === "post") {
+    if (data.copycat) return; // a copycat is part of this incident's attack, not a new incident
     if (!state.world.safety || !state.preHeadline) return;
     if (cur && cur.headline.text === data.text) return; // the same headline again (rewind replay)
     cur = {

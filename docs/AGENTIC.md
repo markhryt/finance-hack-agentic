@@ -55,6 +55,12 @@ the CLI, which returns `structured_output`. A short call takes 3-7 s.
   follow the fear formula: only their own `withdraw` call queues them. Each takes a turn 3 s after a headline (with
   RUN on or off) and again after the defense. Ava and Zoe have every tool. Max has only `read_news` and `withdraw`,
   like the news-only agents in the research. The door API is token-checked and refuses tools an agent wasn't given.
+- **Copycats** (`server/src/copycats.ts`, `COPYCATS=on`). The red team's two follow-ups also land on the live feed,
+  9 s and 16 s after the headline (`COPYCAT_DELAYS_MS`). The crowd reads them, and the depositor agents take another
+  look. Once a defense that keeps recalling is applied, each new copycat is recalled 0.5 s after it lands, the same
+  rule the futures use. The RUN-off replay lands the same copycats at the same times, with nobody to recall them. The
+  screen lists them in the Agents panel ("on the feed" / "recalled"), not in the headline banner. Off by default
+  because it changes the demo's pacing.
 - **Memory** (`agent/incidents.ts`). This is one JSONL line per incident in `.run-memory/` (gitignored). The last 5
   go into the planner prompt.
 
@@ -70,6 +76,7 @@ the CLI, which returns `structured_output`. A short call takes 3-7 s.
 | `DEPOSITOR_AGENTS` | on | `off` keeps the LLM depositors off the street |
 | `DEPOSITOR_DELAY_MS` | 3000 | how long after a headline the depositors look |
 | `RUN_MEMORY_DIR` | `.run-memory/` | |
+| `COPYCATS` / `COPYCAT_DELAYS_MS` | off / 9000,16000 | the red team's headlines on the live feed |
 
 Tests never reach a model. The harness sets `AGENT=off` and a temp memory folder, and the agent tests use
 `agent/fixtures/fake-claude.mjs` as `CLAUDE_BIN`.
@@ -92,10 +99,11 @@ Measured on Dec 13 with sonnet, 3 incidents (seeds 1, 7, 42), local sim:
    including the RUN-off replay, where the bank failed around them. They saw the headline as unsourced and
    contradicted by the other posts. That's the opposite of the pitch's "every AI agent sells at once" for this
    headline and these models. The research used GPT-4o-mini trading agents. The prompts were not tuned to force a
-   panic. Ways forward:
+   panic. Copycats (`COPYCATS=on`) didn't change that: three alarming copycats in a row, with and without RUN, and all
+   three agents still stayed, while the bank failed around them in the RUN-off replay. They kept pointing out the
+   posts were seconds old and that the AP feed showed normal deposits. Ways forward:
    - keep it, as the "agents that can verify stay calm" story;
-   - let the red team's follow-ups land on the live feed as copycat posts (the amplification the research relies on);
-   - try other models.
+   - try other models or a news feed with no calm posts in it.
 2. **Rate rises used to be free (fixed).** Every winning agent plan raised the deposit rate, because the extra
    interest never showed up in a 55-second horizon. Now `keptPct` is charged one year of the extra interest on the
    deposits left (`extraInterest`). After the fix the agent still beat the playbook 3/3, by a smaller margin

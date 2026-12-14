@@ -84,3 +84,48 @@ test("a failing CLI falls back to the playbook and says so", async (t) => {
   const start = await screen.waitForEvent("futures_start", 8000);
   assert.deepEqual((start.data.cells as { move: string }[]).slice(0, 5).map((c) => c.move), ["Do nothing", "Raise rate", "Brake", "Recall + Brake", "Lie"]);
 });
+
+test("COPYCATS=on: the red team's headlines land on the live feed, get recalled after the defense, and replay with RUN off", async (t) => {
+  const { screen, op } = await incident(t, { ...AGENTS_ON, COPYCATS: "on", COPYCAT_DELAYS_MS: "300,1500", DEPOSITOR_AGENTS: "off" });
+  const isCopy = (e: { data: Record<string, unknown> }) => e.data.copycat === true;
+  const waitCopies = async (n: number, ms = 8000) => {
+    const end = Date.now() + ms;
+    while (screen.events("post").filter(isCopy).length < n) {
+      if (Date.now() > end) throw new Error(`timed out waiting for ${n} copycats`);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return screen.events("post").filter(isCopy);
+  };
+
+  const first = (await waitCopies(1))[0]!;
+  const red = screen.events("redteam")[0]!;
+  const texts = (red.data.rumors as { scenario: string; text: string }[]).filter((r) => r.scenario === "second_headline").map((r) => r.text);
+  assert.equal(first.data.text, texts[0], "the first copycat is the red team's first follow-up");
+  assert.equal(screen.events("redteam").length, 1, "a copycat does not start a new incident");
+
+  // Defense applied (playbook default keeps recalling): the next copycat is recalled half a second after it lands.
+  op.op({ t: "apply_defense" });
+  await screen.waitForEvent("attestation", 8000);
+  const second = (await waitCopies(2))[1]!;
+  const end = Date.now() + 3000;
+  while (!screen.events("recall").some(isCopy) && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+  const recall = screen.events("recall").find(isCopy)!;
+  assert.ok(recall, "the copycat was recalled");
+  assert.equal(recall.data.postId, second.data.id);
+
+  // RUN off replay: the same attack lands again at the same times, and nobody recalls it. (The test clock runs 25x
+  // fast, so the bank fails before the second copycat is due, and a failed bank gets no more copycats.)
+  const recallsBefore = screen.events("recall").filter(isCopy).length;
+  op.op({ t: "rewind", safetyOn: false });
+  const replay = (await waitCopies(3)).slice(2);
+  assert.equal(replay[0]!.data.text, texts[0]);
+  await new Promise((r) => setTimeout(r, 800));
+  assert.equal(screen.events("recall").filter(isCopy).length, recallsBefore);
+});
+
+test("copycats are off by default", async (t) => {
+  const { screen } = await incident(t, { ...AGENTS_ON, COPYCAT_DELAYS_MS: "100,200", DEPOSITOR_AGENTS: "off" });
+  await screen.waitForEvent("redteam", 8000);
+  await new Promise((r) => setTimeout(r, 600));
+  assert.equal(screen.events("post").filter((e) => e.data.copycat === true).length, 0);
+});
