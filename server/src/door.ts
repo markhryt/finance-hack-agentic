@@ -12,6 +12,7 @@ import path from "node:path";
 import { randomBytes } from "node:crypto";
 import type { Depositor, World } from "../../shared/types.ts";
 import { agentEnabled, askClaude, cap } from "../../agent/llm.ts";
+import { KNOWN_SOURCES } from "../../agent/index.ts";
 import { keyId, publicKeyPem, signStatement, type Attestation } from "../../agent/attest.ts";
 import { BANK_NAME, ROOT, TICK_MS } from "./config.ts";
 import { sim } from "./load.ts";
@@ -26,6 +27,14 @@ const enabled = () => agentEnabled() && process.env.DEPOSITOR_AGENTS !== "off";
 const models = () => (process.env.DEPOSITOR_MODELS || "haiku,sonnet,opus").split(",").map((s) => s.trim()).filter(Boolean);
 
 interface Persona { id: string; name: string; hasPass: boolean; balance: number; brief: string; tools: string[] }
+/**
+ * What read_news shows. "full" (default): the last posts as they are. "rumors": posts from known outlets are left out,
+ * an experiment to see whether the agents' calm comes from the calm wire posts in the feed (DOOR_FEED=rumors).
+ */
+const FEED = () => (process.env.DOOR_FEED === "rumors" ? "rumors" : "full");
+export function feed<T extends { poster: string }>(posts: T[]): T[] {
+  return FEED() === "rumors" ? posts.filter((p) => !KNOWN_SOURCES.includes(p.poster.toLowerCase())) : [...posts];
+}
 const ALL_TOOLS = ["read_news", "check_account", "read_bank_statement", "verify_bank_statement", "withdraw"];
 export const PERSONAS: Persona[] = [
   { id: "ai-ava", name: "Ava (AI)", hasPass: true, balance: 20_000,
@@ -85,7 +94,7 @@ export function handleDoor(req: http.IncomingMessage, res: http.ServerResponse, 
   switch (`${req.method} ${op}`) {
     case "GET news":
       return json(res, 200, {
-        posts: [...w.posts].reverse().slice(0, 5).map((p) => ({ poster: p.poster, text: p.text, claimsSource: p.claimsSource ?? null, secondsAgo: Math.round(((w.tick - p.postedAt) * TICK_MS) / 1000) })),
+        posts: feed(w.posts).reverse().slice(0, 5).map((p) => ({ poster: p.poster, text: p.text, claimsSource: p.claimsSource ?? null, secondsAgo: Math.round(((w.tick - p.postedAt) * TICK_MS) / 1000) })),
       });
     case "GET account":
       if (!me) return json(res, 404, { error: "no account" });
@@ -168,6 +177,7 @@ async function turn(p: Persona, model: string, why: string, w: World, r: number)
 function startRound(why: string) {
   if (!enabled() || !doorUrl) return;
   const w = state.world;
+  if (w.bank.failed) return; // nothing left to decide: the bank is closed
   const r = ++round;
   const ms = models();
   PERSONAS.forEach((p, k) => {

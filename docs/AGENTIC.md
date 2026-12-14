@@ -87,6 +87,7 @@ the CLI, which returns `structured_output`. A short call takes 3-7 s.
 | `DEPOSITOR_AGENTS` | on | `off` keeps the LLM depositors off the street |
 | `DEPOSITOR_DELAY_MS` | 3000 | how long after a headline the depositors look |
 | `RUN_MEMORY_DIR` | `.run-memory/` | |
+| `DOOR_FEED` | full | `rumors`: read_news leaves out posts from known outlets (an experiment) |
 | `REPORT_DELAY_MS` | 10000 | how long after the defense the incident report is written |
 | `COPYCATS` / `COPYCAT_DELAYS_MS` | off / 9000,16000 | the red team's headlines on the live feed |
 
@@ -113,9 +114,11 @@ Measured on Dec 13 with sonnet, 3 incidents (seeds 1, 7, 42), local sim:
    headline and these models. The research used GPT-4o-mini trading agents. The prompts were not tuned to force a
    panic. Copycats (`COPYCATS=on`) didn't change that: three alarming copycats in a row, with and without RUN, and all
    three agents still stayed, while the bank failed around them in the RUN-off replay. They kept pointing out the
-   posts were seconds old and that the AP feed showed normal deposits. Ways forward:
-   - keep it, as the "agents that can verify stay calm" story;
-   - try other models or a news feed with no calm posts in it.
+   posts were seconds old and that the AP feed showed normal deposits. The calm wire posts aren't the cause:
+   with `DOOR_FEED=rumors` (read_news leaves out known outlets, so only the rumors and copycats are left) all three
+   still stayed in every round, RUN on and off. What they cite every time is that the posts can't be verified and
+   that $20,000 is well inside the $250,000 insured limit. That's the rational answer for an insured depositor, which
+   points at the next experiment: an uninsured balance (the SVB case, a business holding payroll far above the limit).
 2. **Rate rises used to be free (fixed).** Every winning agent plan raised the deposit rate, because the extra
    interest never showed up in a 55-second horizon. Now `keptPct` is charged one year of the extra interest on the
    deposits left (`extraInterest`). After the fix the agent still beat the playbook 3/3, by a smaller margin
