@@ -37,6 +37,13 @@ the CLI, which returns `structured_output`. A short call takes 3-7 s.
 
 ## What each part does
 
+- **Hand-offs between agents.** The agents share findings as they arrive. The investigator's origin, verdict and
+  evidence and the red team's headlines both land in the War Room's incident file. The defense agent's
+  `get_situation` shows them, and `test_plan` tests against the red team's headlines. The commander sees everything
+  in `get_status`, and the incident report includes the investigator's verdict. In a live showcase run the defense
+  agent's first look (7 s) had neither; it looked again at 17 s and had both before it submitted.
+- **Showcase mode**: `npm run agents` in `server/` (`AGENTS_SHOWCASE=on`) turns everything on: commander,
+  copycats, War Room, investigator, depositor agents. Explicit settings still win.
 - **The investigator** (`agent/investigator.ts`). When RUN's Patient Zero trace fires, a Claude agent works the
   rumor like an analyst, over a snapshot of the feed and the street. It lists the posts, sees who read what and how it
   spread through friends, checks the poster's history, checks whether the outlet a post name-drops actually said it,

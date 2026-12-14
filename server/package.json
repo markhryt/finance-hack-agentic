@@ -11,7 +11,8 @@
     "check": "tsc --noEmit",
     "test": "node --test test/*.test.ts src/*.test.ts",
     "preflight": "node scripts/preflight.mjs",
-    "full-loop": "node scripts/full-loop.ts"
+    "full-loop": "node scripts/full-loop.ts",
+    "agents": "AGENTS_SHOWCASE=on node src/index.ts"
   },
   "dependencies": {
     "qrcode-svg": "^1.1.0",

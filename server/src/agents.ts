@@ -119,7 +119,8 @@ function writeRoom(inc: Incident) {
   if (!inc.room) return;
   const rumors = inc.redteamResult ? { rumor_worse: inc.redteamResult.rumor_worse, second_headline: inc.redteamResult.second_headline } : undefined;
   try {
-    fs.writeFileSync(inc.room.file, JSON.stringify({ world: inc.room.world, headline: inc.headline, trust: inc.trust, trace: inc.trace, spike: inc.spike, rumors }));
+    const investigation = inc.investigation ? { originPoster: inc.investigation.originPoster, verdict: inc.investigation.verdict, confidence: inc.investigation.confidence, evidence: inc.investigation.evidence } : null;
+    fs.writeFileSync(inc.room.file, JSON.stringify({ world: inc.room.world, headline: inc.headline, trust: inc.trust, trace: inc.trace, spike: inc.spike, rumors, investigation }));
   } catch (e) { console.error("[agents] war room file", e); }
 }
 
@@ -167,6 +168,7 @@ function startInvestigator(inc: Incident) {
       stop();
       if (cur !== inc) return;
       inc.investigation = r;
+      writeRoom(inc); // hand-off: the defense agent's get_situation now includes the investigator's findings
       status("investigator", "done", { ms: r.ms, model: r.model });
       emit("investigation", { ...r, trustScore: inc.trust?.score ?? null });
     })
@@ -260,6 +262,7 @@ export function incidentFacts(inc: Incident): IncidentFacts {
     applied: inc.decision ? { label: inc.decision.plan?.label ?? "Recall + Brake", source: inc.decision.plan?.source ?? "playbook", reason: inc.decision.reason } : null,
     refused: (inc.plannerResult?.rejected ?? []).map((r) => ({ label: r.label, reason: r.reason })),
     depositors: Object.values(inc.depositors),
+    investigation: inc.investigation ? { originPoster: inc.investigation.originPoster, verdict: inc.investigation.verdict, confidence: inc.investigation.confidence } : null,
   };
 }
 

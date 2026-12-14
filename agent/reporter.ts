@@ -13,6 +13,7 @@ export interface IncidentFacts {
   applied: { label: string; source: string; reason: string } | null;
   refused: { label: string; reason: string }[];
   depositors: { name: string; decision: string; verified: boolean }[];
+  investigation?: { originPoster: string; verdict: string; confidence: number } | null;
 }
 
 export interface Report { summary: string; lesson: string; source: "agent" | "template"; ms?: number; model?: string; refusedBecause?: string }

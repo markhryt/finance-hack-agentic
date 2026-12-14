@@ -208,3 +208,10 @@ test("investigator: tools read the snapshot; code checks the origin and flags di
   assert.equal(checkReport({ originPostId: fake.id, verdict: "unverified", confidence: 0.5, evidence: [] }, snap, 14).disagreesWithTrustScore, false);
   assert.throws(() => checkReport({ originPostId: "post-999", verdict: "likely_fake" }, snap, 14), /doesn't exist/);
 });
+
+test("hand-off: the investigator's findings reach the defense agent's situation", () => {
+  const w = liveWorld();
+  const text = situation({ world: w, headline: { text: "x", poster: "@a" }, trust: null, investigation: { originPoster: "@newsflash_24", verdict: "likely_fake", confidence: 0.85, evidence: ["Reuters said the opposite."] } });
+  assert.match(text, /The investigator traced the run to @newsflash_24: likely fake \(confidence 0\.85\)\. Evidence: Reuters said the opposite\./);
+  assert.doesNotMatch(situation({ world: w, headline: { text: "x", poster: "@a" }, trust: null }), /investigator/);
+});

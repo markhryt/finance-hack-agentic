@@ -53,7 +53,7 @@ export const TOOLS = [
   },
 ];
 
-interface Room { world: any; headline: { text: string; poster: string }; trust: any; trace?: any; spike?: any; rumors?: any }
+interface Room { world: any; headline: { text: string; poster: string }; trust: any; trace?: any; spike?: any; rumors?: any; investigation?: any }
 const room = (): Room => JSON.parse(fs.readFileSync(FILE, "utf8"));
 const log = (entry: Record<string, unknown>) => { if (LOG) try { fs.appendFileSync(LOG, JSON.stringify({ at: Date.now(), ...entry }) + "\n"); } catch { /* the log is for the screen only */ } };
 
@@ -72,8 +72,8 @@ export async function callTool(name: string, args: any): Promise<unknown> {
   const r = room();
   switch (name) {
     case "get_situation": {
-      log({ tool: name });
-      return { situation: situation(r), redTeamHeadlinesIn: !!r.rumors };
+      log({ tool: name, redTeamIn: !!r.rumors, investigatorIn: !!r.investigation });
+      return { situation: situation(r), redTeamHeadlinesIn: !!r.rumors, investigatorReported: !!r.investigation };
     }
     case "check_statement": {
       const g = honestyGate(r.world, String(args?.text ?? ""), r.trust);

@@ -35,3 +35,9 @@ if (!OP_KEY && PUBLIC_URL && !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.tes
   console.error("[server] PUBLIC_URL is set but OP_KEY is not. Set OP_KEY (or ALLOW_OPEN_OP=1 to override for a private rehearsal).");
   process.exit(1);
 }
+
+// AGENTS_SHOWCASE=on: every agent at once (the commander runs the response, copycats hit the live feed). Explicit
+// settings win: this only fills in what is unset.
+if (process.env.AGENTS_SHOWCASE === "on") {
+  for (const [k, v] of Object.entries({ COMMANDER: "on", COPYCATS: "on", PLANNER_TOOLS: "on", INVESTIGATOR: "on", DEPOSITOR_AGENTS: "on" })) process.env[k] ??= v;
+}

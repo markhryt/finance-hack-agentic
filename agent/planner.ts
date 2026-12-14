@@ -21,6 +21,8 @@ export interface PlannerInput {
   trust: TrustData | null;
   trace?: { panicked?: number; readIt?: number; share?: number } | null;
   spike?: { multiple?: number; outflowPerSec?: number } | null;
+  /** The investigator's findings, when it has reported (agent/investigator.ts). */
+  investigation?: { originPoster: string; verdict: string; confidence: number; evidence: string[] } | null;
 }
 
 export interface RejectedPlan { label: string; text: string; rule?: string; reason: string; rewrite: string }
@@ -75,7 +77,8 @@ recall the post, keep recalling follow-ups). Labels: at most 16 characters, plai
 export const WAR_ROOM_SYSTEM = `
 
 You are in the War Room and you have tools. Do the work before you answer:
-  1. get_situation to read the incident.
+  1. get_situation to read the incident. The investigator and red team may still be working: their findings show
+     up in get_situation (and test_plan) as soon as they report, so check it again before you submit.
   2. Draft plans and run each through test_plan. It runs the bank's real simulator in all four futures and shows
      the playbook's numbers to beat. Read the per-world results: which world does a draft lose, and why?
   3. Revise and test again: change the actions, amounts and statements based on what the numbers say. Use
@@ -141,6 +144,9 @@ export function situation(i: PlannerInput): string {
     t ? `Trust score ${t.score}/100 (${t.verdict}). Why: ${t.factors.map((f) => `${f.label} (${f.delta})`).join("; ")}` : "Trust score: not computed yet.",
     i.trace ? `Patient Zero: ${i.trace.panicked ?? "?"} panicking depositors, ${i.trace.readIt ?? "?"} read this post directly.` : "",
     i.spike ? `Withdrawal spike: ${i.spike.multiple ?? "?"}x normal outflow.` : "",
+    i.investigation
+      ? `The investigator traced the run to ${i.investigation.originPoster}: ${i.investigation.verdict.replace("_", " ")} (confidence ${i.investigation.confidence}). Evidence: ${i.investigation.evidence.join(" | ")}`
+      : "",
     `Books: cash ${usd(w.bank.cash)} of ${usd(w.bank.startCash)} at the start` +
       (w.bank.assets !== undefined ? `, other assets ${usd(w.bank.assets)}` : "") +
       `, deposit rate ${w.bank.rate}%, credibility ${Math.round(w.bank.credibility * 100)}/100, insured up to ${usd(limit)} per depositor.`,
