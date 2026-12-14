@@ -20,3 +20,16 @@ test("DEPOSITOR_UNINSURED=on: Max and Zoe hold more than the insured limit; Ava 
     assert.deepEqual([ava, max, zoe].map(personaBalance), [20_000, 300_000, 400_000]);
   } finally { delete process.env.DEPOSITOR_UNINSURED; }
 });
+
+test("line_trend samples the line, payouts and cash, and a reset clears them", async () => {
+  const { sampleTrend, trendSamples, resetDepositorAgents } = await import("./door.ts");
+  resetDepositorAgents();
+  const w: any = { bank: { cash: 300, startCash: 600 }, depositors: [{ status: "queued" }, { status: "gone" }, { status: "calm" }] };
+  sampleTrend(w);
+  w.depositors.push({ status: "queued" });
+  sampleTrend(w);
+  const s = trendSamples();
+  assert.deepEqual(s.map((x) => [x.inLine, x.paidOut, x.cashPct]), [[1, 1, 50], [2, 1, 50]]);
+  resetDepositorAgents();
+  assert.equal(trendSamples().length, 0);
+});

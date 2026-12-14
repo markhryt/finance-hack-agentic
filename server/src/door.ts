@@ -36,7 +36,12 @@ const FEED = () => (process.env.DOOR_FEED === "rumors" ? "rumors" : "full");
 export function feed<T extends { poster: string }>(posts: T[]): T[] {
   return FEED() === "rumors" ? posts.filter((p) => !KNOWN_SOURCES.includes(p.poster.toLowerCase())) : [...posts];
 }
-const ALL_TOOLS = ["read_news", "check_account", "read_bank_statement", "verify_bank_statement", "withdraw"];
+const BASE_TOOLS = ["read_news", "check_account", "read_bank_statement", "verify_bank_statement", "withdraw"];
+/**
+ * DOOR_TREND=on gives the agents that can check things a line_trend tool: the line, payouts and cash over time. Off by
+ * default because it changes the demo: agents that can see the run itself withdraw (docs/AGENTIC.md, findings).
+ */
+const ALL_TOOLS = process.env.DOOR_TREND === "on" ? [...BASE_TOOLS.slice(0, 2), "line_trend", ...BASE_TOOLS.slice(2)] : BASE_TOOLS;
 export const PERSONAS: Persona[] = [
   { id: "ai-ava", name: "Ava (AI)", hasPass: true, balance: 20_000,
     brief: "You manage a retired teacher's savings. Protecting the money comes first, but you know acting on false rumors is how people lose money in a panic. You check facts before you move.",
@@ -115,6 +120,14 @@ export function handleDoor(req: http.IncomingMessage, res: http.ServerResponse, 
     case "GET statement": {
       const a = w.attestation && JSON.parse(w.attestation.payload).text === w.bank.message ? w.attestation : null;
       return json(res, 200, { text: w.bank.message, attestation: a });
+    }
+    case "GET trend": {
+      const s = trend.slice(-15);
+      const first = s[0], last = s.at(-1);
+      return json(res, 200, {
+        samples: s,
+        change: first && last ? { seconds: s.length - 1, inLine: last.inLine - first.inLine, paidOut: last.paidOut - first.paidOut, cashPct: last.cashPct - first.cashPct } : null,
+      });
     }
     case "GET key":
       return json(res, 200, { publicKeyPem: publicKeyPem(), keyId: keyId() });
@@ -215,7 +228,24 @@ export function defenseRound() {
 export function resetDepositorAgents() {
   round++;
   toolLog.clear();
+  trend.length = 0;
 }
+
+// line_trend: one sample a second of the line, payouts and cash (the last 60 kept), so an agent can see the run itself.
+interface TrendSample { s: number; inLine: number; paidOut: number; cashPct: number }
+const trend: TrendSample[] = [];
+let trendSec = 0;
+export function sampleTrend(w: World = state.world) {
+  trend.push({
+    s: trendSec++,
+    inLine: w.depositors.filter((d) => d.status === "queued").length,
+    paidOut: w.depositors.filter((d) => d.status === "gone").length,
+    cashPct: Math.round((w.bank.cash / w.bank.startCash) * 100),
+  });
+  if (trend.length > 60) trend.shift();
+}
+export const trendSamples = () => [...trend];
+setInterval(() => { if (enabled()) sampleTrend(); }, 1000).unref();
 
 /** For the HTTP layer: is this a door path? */
 export const isDoorPath = (p: string) => p.startsWith("/agent-door/");

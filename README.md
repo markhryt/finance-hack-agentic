@@ -132,8 +132,10 @@ action goes through code that checks it. `npm run agents` in `server/` turns the
 - The War Room's tested plans beat its own one-shot answers 3/3, by about 1 point, at 3x the cost. The real gain is
   that every plan is backed by a measured test, and the agent adapts when the rules change.
 - The Honesty Gate refused every overpromising plan, and the eval caught and fixed two gaps in it.
-- The Claude depositor agents never stampede on a lie, even with $400k uninsured. They also never leave a real
-  run in time: they judge the rumor, not the run. That gap is why a bank needs RUN.
+- The Claude depositor agents never stampede on a lie, even with $400k uninsured: they judge the rumor. Give them
+  one tool that shows the run itself (`line_trend`), with no change to the prompt, and they leave. A $400k agent's
+  withdrawal failed the bank in 36 s even with RUN on. The AI stampede is real, it comes from watching the run, not
+  from believing the lie, and it means the defense has to land in seconds.
 
 Every LLM call goes through the Claude Code harness (`claude -p`, JSON schema, MCP tools), with a dollar cap per
 call, and every agent falls back to the playbook when it is off, slow or wrong.

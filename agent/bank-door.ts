@@ -15,6 +15,7 @@ const ALL_TOOLS = [
   { name: "check_account", description: "Your balance at First City Bank, whether you are in the withdrawal line, and the bank's status.", inputSchema: { type: "object", properties: {} } },
   { name: "read_bank_statement", description: "The bank's current public statement, and whether it carries a signature.", inputSchema: { type: "object", properties: {} } },
   { name: "verify_bank_statement", description: "Check the bank statement's Ed25519 signature against the bank's published public key. Tells you if the statement really comes from the bank and was not altered.", inputSchema: { type: "object", properties: {} } },
+  { name: "line_trend", description: "How the bank's withdrawal line, payouts and cash changed, one sample a second over the last 15 seconds, oldest first. Shows whether a run is actually happening, whatever the news says.", inputSchema: { type: "object", properties: {} } },
   { name: "withdraw", description: "Join the withdrawal line to take your whole balance out. You are paid in order; the bank may pace payouts.", inputSchema: { type: "object", properties: {} } },
 ];
 
@@ -39,6 +40,7 @@ async function callTool(name: string): Promise<unknown> {
   switch (name) {
     case "read_news": return door("news");
     case "check_account": return door("account");
+    case "line_trend": return door("trend");
     case "read_bank_statement": {
       const s = await door("statement");
       return { text: s.text, signed: !!s.attestation };

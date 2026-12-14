@@ -131,6 +131,7 @@ the CLI, which returns `structured_output`. A short call takes 3-7 s.
 | `DEPOSITOR_AGENTS` | on | `off` keeps the LLM depositors off the street |
 | `DEPOSITOR_DELAY_MS` | 3000 | how long after a headline the depositors look |
 | `RUN_MEMORY_DIR` | `.run-memory/` | |
+| `DOOR_TREND` | off | `on`: Ava and Zoe get line_trend (the run itself, over time) |
 | `DEPOSITOR_UNINSURED` | off | `on`: Max holds $300k and Zoe $400k, above the insured limit (the SVB experiment) |
 | `DOOR_FEED` | full | `rumors`: read_news leaves out posts from known outlets (an experiment) |
 | `REPORT_DELAY_MS` | 10000 | how long after the defense the incident report is written |
@@ -183,6 +184,19 @@ rules change: after rate rises were charged, it found the small-rise optimum by 
    and a bank run is self-fulfilling whatever the rumor's truth, but no agent acted on it. For the pitch, that means
    these agents won't stampede on a lie, and they also won't get out of a real run in time. Verification protects
    them from fake news, but it does nothing when the crowd moves anyway. Both are reasons a bank wants RUN.
+
+   **Then they got a `line_trend` tool (`DOOR_TREND=on`): the line, payouts and cash, one sample a second.** The
+   prompt was unchanged and gave no hint what to do with it. The two agents that had it withdrew. Ava ($20k,
+   insured): "The line data shows a real run, cash falling fast, so I joined the withdrawal line." Zoe ($400k):
+   "Ignoring the rumors, the bank's own data shows cash draining fast, and $150k of payroll is uninsured." Zoe's
+   withdrawal **failed the bank at 36 s even with RUN on**: in that run the operator applied the defense at about 34 s,
+   too late. Max, with only the news, stayed. So the AI stampede the pitch describes is real, and it doesn't need the
+   agents to believe the lie: **agents that can watch the run join it, and a big one is enough to sink the bank.**
+   What that means for RUN:
+   - Speed matters more than the story assumed. The defense must land before run-aware agents take their second look
+     (here about 25 s). The commander applied it at 28-31 s in the hands-off runs, so it would need to be faster.
+   - Agents read the bank's own numbers, not only the news. A defense that slows the line (the Brake, Fed cash)
+     is something they see in `line_trend`. A statement alone isn't.
 2. **Rate rises used to be free (fixed).** Every winning agent plan raised the deposit rate, because the extra
    interest never showed up in a 55-second horizon. Now `keptPct` is charged one year of the extra interest on the
    deposits left (`extraInterest`). After the fix the agent still beat the playbook 3/3, by a smaller margin
