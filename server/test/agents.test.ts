@@ -9,7 +9,7 @@ import { startRunBrainServer } from "./harness.ts";
 import { Operator, Screen } from "./ws-client.ts";
 
 const FAKE_CLAUDE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../agent/fixtures/fake-claude.mjs");
-const AGENTS_ON = { AGENT: "on", CLAUDE_BIN: FAKE_CLAUDE, AGENT_WAIT_MS: "4000", DEPOSITOR_DELAY_MS: "100" };
+const AGENTS_ON = { AGENT: "on", CLAUDE_BIN: FAKE_CLAUDE, AGENT_WAIT_MS: "4000", DEPOSITOR_DELAY_MS: "100", REPORT_DELAY_MS: "100" };
 
 async function incident(t: test.TestContext, env: Record<string, string>) {
   const server = await startRunBrainServer({ delaysMs: [150, 250, 350], env });
@@ -57,6 +57,11 @@ test("agents on: plans and red-team headlines reach the futures, the refused pla
   assert.ok(signed);
   // No measured winner → the playbook default ran, so no "defense" event claims an agent plan was applied.
   assert.equal(screen.events("defense").length, 0);
+
+  // The incident report: written by the agent, fact-checked, shown.
+  const report = await screen.waitForEvent("incident_report", 8000);
+  assert.equal(report.data.source, "agent");
+  assert.match(String(report.data.lesson), /overpromise/);
 });
 
 test("agents off: no agent calls, the five playbook moves, the classic false claim", async (t) => {
@@ -83,6 +88,14 @@ test("a failing CLI falls back to the playbook and says so", async (t) => {
   op.op({ t: "run_futures" });
   const start = await screen.waitForEvent("futures_start", 8000);
   assert.deepEqual((start.data.cells as { move: string }[]).slice(0, 5).map((c) => c.move), ["Do nothing", "Raise rate", "Brake", "Recall + Brake", "Lie"]);
+  await screen.waitForEvent("futures_complete", 8000);
+
+  // The reporter fails too: the code's own template report is shown instead, built only from the facts.
+  op.op({ t: "apply_defense" });
+  const report = await screen.waitForEvent("incident_report", 8000);
+  assert.equal(report.data.source, "template");
+  assert.match(String(report.data.summary), /trust score \d+\/100/);
+  assert.match(String(report.data.summary), /no per-plan results/, "the stand-in engine measured nothing, and the report says so");
 });
 
 test("COPYCATS=on: the red team's headlines land on the live feed, get recalled after the defense, and replay with RUN off", async (t) => {

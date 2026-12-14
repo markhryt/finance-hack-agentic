@@ -128,3 +128,35 @@ test("incident memory: written, read back newest last, and rendered for the prom
   assert.match(text, /kept 55% of the bank/);
   assert.match(text, /Honesty Gate refused: Big promise/);
 });
+
+test("incident report: numbers are checked against the facts; a made-up number falls back to the template", async () => {
+  const { unsupportedNumbers, templateReport, writeReport, capSentences } = await import("./reporter.ts");
+  assert.equal(capSentences("One two. Three four five six seven.", 20), "One two.");
+  assert.equal(capSentences("Short.", 20), "Short.");
+  assert.equal(capSentences("alpha beta gamma delta epsilon", 12), "alpha beta…", "no full stop to back up to: cut at a word");
+  const { rememberLesson, memoryText: mem } = await import("./incidents.ts");
+  const facts = {
+    headline: "BREAKING: First City Bank lost $2B overnight.", trustScore: 14, verdict: "LIKELY FAKE", redTeam: [],
+    tested: [{ label: "Recall + Brake", source: "playbook", survived: 4, worlds: 4, keptPct: 91 }],
+    applied: { label: "Recall + Brake", source: "playbook", reason: "survived 4/4" }, refused: [],
+    depositors: [{ name: "Ava (AI)", decision: "stay", verified: true }],
+  };
+  assert.deepEqual(unsupportedNumbers("Survived 4/4 futures and kept 91% (trust 14/100).", facts), []);
+  assert.deepEqual(unsupportedNumbers("Kept 95% across 20 futures.", facts), ["95", "20"]);
+  const t = templateReport(facts);
+  assert.equal(t.source, "template");
+  assert.deepEqual(unsupportedNumbers(`${t.summary} ${t.lesson}`, facts), [], "the template only uses the facts' numbers");
+
+  const ok = await writeReport(facts);
+  assert.equal(ok.source, "agent");
+  assert.match(ok.lesson, /overpromise/);
+  process.env.FAKE_REPORT_NUMBERS = "1";
+  try {
+    const bad = await writeReport(facts);
+    assert.equal(bad.source, "template");
+    assert.match(String(bad.refusedBecause), /99/);
+  } finally { delete process.env.FAKE_REPORT_NUMBERS; }
+
+  rememberLesson(facts.headline, "Recall within a second of any copycat.");
+  assert.match(mem(), /Lessons from past incident reports:\n {2}- Recall within a second of any copycat\./);
+});

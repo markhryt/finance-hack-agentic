@@ -16,13 +16,14 @@ import { trustScore } from "../../agent/index.ts";
 import { agentEnabled } from "../../agent/llm.ts";
 import { describePlan, proposePlans, type PlannerResult } from "../../agent/planner.ts";
 import { attack, type RedTeamResult } from "../../agent/redteam.ts";
-import { rememberIncident } from "../../agent/incidents.ts";
+import { rememberIncident, rememberLesson } from "../../agent/incidents.ts";
+import { templateReport, writeReport, type IncidentFacts, type Report } from "../../agent/reporter.ts";
 import type { DefensePlan, ScenarioRumor } from "../../sim/src/futures.ts";
 import { emit, onEmit, state } from "./state.ts";
 import { moderate } from "./moderation.ts";
 import { armCopycats } from "./copycats.ts";
 
-type AgentName = "planner" | "redteam";
+type AgentName = "planner" | "redteam" | "reporter";
 const envMs = (name: string, dflt: number) => { const n = Number(process.env[name]); return Number.isFinite(n) && n >= 0 ? n : dflt; };
 /** How long run_futures waits for an agent that is still thinking before it runs the playbook instead. */
 export const AGENT_WAIT_MS = () => envMs("AGENT_WAIT_MS", 12_000);
@@ -40,6 +41,11 @@ interface Incident {
   /** The columns actually tested, in grid order. */
   tested: DefensePlan[];
   decision: { plan: DefensePlan | null; label: string; reason: string; source: string } | null;
+  /** The futures' per-plan results (futures_complete). */
+  results: { id: string; label: string; survived: number; worlds: number; cashPct: number; keptPct?: number }[];
+  /** Each depositor agent's latest decision. */
+  depositors: Record<string, { name: string; decision: string; verified: boolean }>;
+  reported: boolean;
 }
 
 let seq = 0;
@@ -52,7 +58,7 @@ function playbook(): Promise<Record<string, DefensePlan> | null> {
   return playbookP;
 }
 
-const status = (agent: AgentName, s: "thinking" | "done" | "failed" | "off", extra: Record<string, unknown> = {}) =>
+const status = (agent: AgentName, s: "thinking" | "done" | "failed" | "off" | "refused", extra: Record<string, unknown> = {}) =>
   emit("agent_status", { agent, status: s, ...extra });
 
 /** Forget the incident (Reset, Rewind). Calls still in flight finish into nothing. */
@@ -123,6 +129,7 @@ onEmit((kind, data) => {
     cur = {
       id: ++seq, headline: { text: String(data.text ?? ""), poster: String(data.poster ?? "") },
       trace: null, spike: null, trust: null, redteam: null, redteamResult: null, planner: null, plannerResult: null, tested: [], decision: null,
+      results: [], depositors: {}, reported: false,
     };
     startRedTeam(cur);
   } else if (!cur || !state.world.safety) {
@@ -136,8 +143,50 @@ onEmit((kind, data) => {
     startPlanner(cur);
   } else if (kind === "futures_complete") {
     onFuturesComplete(cur, data);
+  } else if (kind === "depositor_agent" && data.decision) {
+    cur.depositors[String(data.id)] = { name: String(data.name), decision: String(data.decision), verified: data.verified === true };
+  } else if (kind === "attestation" && !cur.reported) {
+    // The defense is applied and signed. Give the depositor agents time to look again, then write the report.
+    cur.reported = true;
+    const inc = cur;
+    setTimeout(() => { if (cur === inc) void report(inc); }, REPORT_DELAY_MS());
   }
 });
+
+/** How long after the defense the report is written (the depositor agents' second look takes up to ~10 s). */
+export const REPORT_DELAY_MS = () => envMs("REPORT_DELAY_MS", 10_000);
+
+export function incidentFacts(inc: Incident): IncidentFacts {
+  return {
+    headline: inc.headline.text,
+    trustScore: inc.trust?.score ?? null,
+    verdict: inc.trust?.verdict ?? null,
+    redTeam: inc.redteamResult ? [inc.redteamResult.rumor_worse, ...inc.redteamResult.second_headline].map((r) => r.text) : [],
+    tested: inc.results.map((r) => ({ label: r.label, source: inc.tested.find((p) => p.id === r.id)?.source ?? "playbook", survived: r.survived, worlds: r.worlds, keptPct: r.keptPct ?? r.cashPct })),
+    applied: inc.decision ? { label: inc.decision.plan?.label ?? "Recall + Brake", source: inc.decision.plan?.source ?? "playbook", reason: inc.decision.reason } : null,
+    refused: (inc.plannerResult?.rejected ?? []).map((r) => ({ label: r.label, reason: r.reason })),
+    depositors: Object.values(inc.depositors),
+  };
+}
+
+async function report(inc: Incident) {
+  const facts = incidentFacts(inc);
+  let r: Report;
+  if (!agentEnabled()) r = templateReport(facts);
+  else {
+    status("reporter", "thinking");
+    try {
+      r = await writeReport(facts);
+      status("reporter", r.source === "agent" ? "done" : "refused", { ms: r.ms, model: r.model, reason: r.refusedBecause });
+    } catch (e: any) {
+      r = templateReport(facts);
+      status("reporter", "failed", { error: String(e?.message ?? e).slice(0, 200) });
+    }
+  }
+  if (cur !== inc) return;
+  emit("incident_report", { ...r });
+  if (agentEnabled() && r.source === "agent") rememberLesson(inc.headline.text, r.lesson);
+}
 
 /** True when run_futures has agents to wait for (a live incident with RUN on); otherwise it starts at once, as before. */
 export const agentsInPlay = () => agentEnabled() && !!cur && state.world.safety;
@@ -178,6 +227,7 @@ function onFuturesComplete(inc: Incident, d: Record<string, unknown>) {
   const winner = results.find((r) => r.id === d.winnerId);
   // The plan applied is the one that was tested, from our own list: never a plan object echoed back from elsewhere.
   const plan = inc.tested.find((p) => p.id === d.winnerId) ?? null;
+  inc.results = results;
   const simulated = d.simulated === true || d.mode === "fallback" && !results.length;
   inc.decision = {
     plan: simulated ? null : plan,

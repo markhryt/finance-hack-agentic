@@ -199,7 +199,7 @@ function AgentLine({ name, a }) {
 function Agents({ live }) {
   const ag = live.agents || {}
   const deps = Object.values(ag.depositors || {})
-  if (!ag.redteam && !ag.planner && !deps.length) return null
+  if (!ag.redteam && !ag.planner && !deps.length && !ag.report) return null
   if (live.diff) return null // the Archil diff drawer takes this spot
   const plans = ag.planner?.plans || []
   const rejected = ag.planner?.rejected || []
@@ -239,6 +239,16 @@ function Agents({ live }) {
               {ag.attestation && <span className="hud-fg-green"> · signed {str(ag.attestation.keyId).slice(0, 8)}</span>}
             </div>
           )}
+        </div>
+      )}
+      {ag.report && (
+        <div className="hud-agent hud-agent-report">
+          <div className="hud-agent-head">
+            <span className="hud-agent-name">Incident report</span>
+            <span className="hud-agent-meta">{ag.report.source === 'agent' ? `${str(ag.report.model)} · numbers checked` : 'written by code'}</span>
+          </div>
+          <p className="hud-thought">{short(ag.report.summary, 300)}</p>
+          {ag.report.lesson && <div className="hud-agent-item"><b>Lesson</b> {short(ag.report.lesson, 140)}</div>}
         </div>
       )}
       {deps.length > 0 && (

@@ -23,6 +23,10 @@ process.stdin.on("end", () => {
         { text: "BREAKING: First City Bank executives pulled their own money Tuesday.", poster: "@desk_k", claimsSource: "Desk" },
       ],
     };
+  } else if (/incident report/i.test(system)) {
+    out = process.env.FAKE_REPORT_NUMBERS
+      ? { summary: "RUN saved 99% of the bank in 12 futures.", lesson: "Recall early." }
+      : { summary: "A fake headline claimed the bank lost money. RUN refused the overpromising plan and applied its defense.", lesson: "Recall early and never overpromise." };
   } else if (/You are RUN/.test(system)) {
     out = {
       plans: [

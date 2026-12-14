@@ -29,7 +29,7 @@ const noIncident = () => ({
   rewind: null,     // { branch, fromCheckpoint, ms, restoredTick, mode }
   failed: false,    // the bank died
   // The agents (server/src/agents.ts, server/src/door.ts): Claude Code sessions that propose; code decides.
-  agents: { redteam: null, planner: null, defense: null, attestation: null, depositors: {}, copycats: [] },
+  agents: { redteam: null, planner: null, defense: null, attestation: null, depositors: {}, copycats: [], report: null },
 })
 
 let snap = {
@@ -175,6 +175,9 @@ function onEvent(e) {
       break
     case 'defense':
       patch.agents = { ...snap.agents, defense: d }
+      break
+    case 'incident_report':
+      patch.agents = { ...snap.agents, report: d }
       break
     case 'attestation':
       patch.agents = { ...snap.agents, attestation: d }

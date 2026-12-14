@@ -11,7 +11,8 @@ safe enough to trust.
  run_futures    ─▶ [Do nothing, Recall + Brake, AI plan 1-3] × 4 worlds, run as 20 Archil execs
  futures done   ─▶ code picks the winner: most worlds survived, then most of the bank kept
  apply_defense  ─▶ the server applies exactly the winning plan; the bank's statement is signed (Ed25519)
- afterwards     ─▶ the incident goes into the agent's memory and shapes the next incident's plans
+ afterwards     ─▶ Claude writes an incident report; code checks every number in it against the facts
+                   └▶ the incident and the report's lesson go into memory and shape the next incident's plans
  throughout     ─▶ 3 depositor agents (Claude Code + an MCP "Bank Door") decide whether to withdraw
 ```
 
@@ -29,6 +30,7 @@ the CLI, which returns `structured_output`. A short call takes 3-7 s.
 |---|---|---|---|
 | Defense agent | `agent/planner.ts` | sonnet (`AGENT_MODEL`) | none: returns plans as JSON |
 | Red team | `agent/redteam.ts` | sonnet (`AGENT_MODEL`) | none: returns headlines as JSON |
+| Incident reporter | `agent/reporter.ts` | haiku (`AGENT_FAST_MODEL`) | none: returns a summary and a lesson |
 | Depositor agents ×3 | `server/src/door.ts` | haiku, sonnet, opus (`DEPOSITOR_MODELS`) | MCP Bank Door (`agent/bank-door.ts`) |
 
 ## What each part does
@@ -61,6 +63,15 @@ the CLI, which returns `structured_output`. A short call takes 3-7 s.
   rule the futures use. The RUN-off replay lands the same copycats at the same times, with nobody to recall them. The
   screen lists them in the Agents panel ("on the feed" / "recalled"), not in the headline banner. Off by default
   because it changes the demo's pacing.
+- **Incident report** (`agent/reporter.ts`). 10 s after the defense is signed (`REPORT_DELAY_MS`), so the depositor
+  agents have had their second look, Claude gets the incident's facts as JSON: headline, trust score, red-team
+  headlines, every tested plan's result, what was applied, what was refused, what each depositor agent decided. It
+  writes a 2-3 sentence summary and one concrete lesson. Code checks every number in the report against the facts
+  (plus counts read off them, "out of 100" and the $250,000 limit). A report with any other number is refused, and a
+  template written by code is shown instead; the same template covers AGENT=off and failures. A checked lesson is saved
+  to `.run-memory/lessons.jsonl`, and the last 3 go into the defense agent's prompt. Example from a live run:
+  "Doing nothing survived only 1/4 futures and kept 60% of the bank, while Rate Then Facts kept 93%, edging the
+  Recall + Brake playbook's 91%."
 - **Memory** (`agent/incidents.ts`). This is one JSONL line per incident in `.run-memory/` (gitignored). The last 5
   go into the planner prompt.
 
@@ -76,6 +87,7 @@ the CLI, which returns `structured_output`. A short call takes 3-7 s.
 | `DEPOSITOR_AGENTS` | on | `off` keeps the LLM depositors off the street |
 | `DEPOSITOR_DELAY_MS` | 3000 | how long after a headline the depositors look |
 | `RUN_MEMORY_DIR` | `.run-memory/` | |
+| `REPORT_DELAY_MS` | 10000 | how long after the defense the incident report is written |
 | `COPYCATS` / `COPYCAT_DELAYS_MS` | off / 9000,16000 | the red team's headlines on the live feed |
 
 Tests never reach a model. The harness sets `AGENT=off` and a temp memory folder, and the agent tests use

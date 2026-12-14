@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const DIR = process.env.RUN_MEMORY_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".run-memory");
 const FILE = path.join(DIR, "incidents.jsonl");
+const LESSONS = path.join(DIR, "lessons.jsonl");
 
 export interface PlanOutcome { label: string; source: string; survived: number; worlds: number; cashPct: number; keptPct?: number; summary: string }
 export interface Incident {
@@ -35,14 +36,31 @@ export function recentIncidents(n = 5): Incident[] {
   }
 }
 
-/** The memory as prompt text: what was tried and how it did, newest last. */
-export function memoryText(list = recentIncidents()): string {
-  if (!list.length) return "No past incidents yet.";
+/** A lesson from an incident report (agent/reporter.ts), fact-checked before it gets here. */
+export function rememberLesson(headline: string, lesson: string): void {
+  try {
+    fs.mkdirSync(DIR, { recursive: true });
+    fs.appendFileSync(LESSONS, JSON.stringify({ at: new Date().toISOString(), headline, lesson }) + "\n");
+  } catch { /* memory is optional */ }
+}
+
+export function recentLessons(n = 3): string[] {
+  try {
+    return fs.readFileSync(LESSONS, "utf8").trim().split("\n").filter(Boolean).slice(-n).map((l) => String(JSON.parse(l).lesson));
+  } catch {
+    return [];
+  }
+}
+
+/** The memory as prompt text: what was tried and how it did, newest last, then the reports' lessons. */
+export function memoryText(list = recentIncidents(), lessons = recentLessons()): string {
+  const learned = lessons.length ? `\nLessons from past incident reports:\n${lessons.map((l) => `  - ${l}`).join("\n")}` : "";
+  if (!list.length) return "No past incidents yet." + learned;
   return list
     .map((i, k) => {
       const plans = i.plans.map((p) => `  - ${p.label} (${p.source}): survived ${p.survived}/${p.worlds} worlds, kept ${p.keptPct ?? p.cashPct}% of the bank, ${p.cashPct}% cash avg. ${p.summary}`).join("\n");
       const rej = i.rejected.length ? `\n  Honesty Gate refused: ${i.rejected.map((r) => `${r.label} (${r.reason})`).join("; ")}` : "";
       return `Incident ${k + 1}: "${i.headline}" (trust ${i.trustScore ?? "?"}/100). Bank used: ${i.chosen}.\n${plans}${rej}`;
     })
-    .join("\n");
+    .join("\n") + learned;
 }
