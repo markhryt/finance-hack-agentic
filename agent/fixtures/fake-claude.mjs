@@ -63,7 +63,8 @@ process.stdin.on("end", async () => {
   if (mode === "garbage") { process.stdout.write("not json"); process.exit(1); }
   if (mode === "fail") { process.stdout.write(JSON.stringify({ type: "result", subtype: "error_during_execution", is_error: true, result: "fake failure" })); process.exit(1); }
   let out;
-  if (/red team/i.test(system)) {
+  // Match on each agent's opening line: prompts mention each other ("the red team may still be working").
+  if (/^You are the red team/.test(system)) {
     out = {
       worse: { text: "BREAKING: Wire says First City Bank vault is empty and ATMs are dark.", poster: "@fake_wire", claimsSource: "Wire" },
       second: [
@@ -71,20 +72,20 @@ process.stdin.on("end", async () => {
         { text: "BREAKING: First City Bank executives pulled their own money Tuesday.", poster: "@desk_k", claimsSource: "Desk" },
       ],
     };
-  } else if (/RUN's investigator/.test(system)) {
+  } else if (/^You are RUN's investigator/.test(system)) {
     const m = await mcp("investigate");
     const posts = m ? await m.tool("list_posts") : [];
     const scary = posts.find((p) => /BREAKING/.test(p.text)) ?? posts.at(-1);
     if (m && scary) await m.tool("who_read", { postId: scary.id });
     m?.close();
     out = { originPostId: process.env.FAKE_BAD_ORIGIN ? "post-999" : scary?.id ?? "none", verdict: "likely_fake", confidence: 3, evidence: [`list_posts: ${scary?.poster} posted it.`] };
-  } else if (/incident commander/i.test(system)) {
+  } else if (/^You are RUN's incident commander/.test(system)) {
     out = { summary: `Fake commander: ${await command()}.` };
-  } else if (/incident report/i.test(system)) {
+  } else if (/^You write the incident report/.test(system)) {
     out = process.env.FAKE_REPORT_NUMBERS
       ? { summary: "RUN saved 99% of the bank in 12 futures.", lesson: "Recall early." }
       : { summary: "A fake headline claimed the bank lost money. RUN refused the overpromising plan and applied its defense.", lesson: "Recall early and never overpromise." };
-  } else if (/You are RUN/.test(system)) {
+  } else if (/^You are RUN, the AI bodyguard/.test(system)) {
     const tested = await useWarRoom();
     out = {
       plans: [
