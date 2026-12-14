@@ -4,6 +4,8 @@
 //   node agent/eval.ts                 trust score on known hoaxes + plain headlines, Honesty Gate on fixed statements
 //   node agent/eval.ts --llm [--n 3]   + the defense agent on n incidents: does it beat the playbook, is it honest,
 //                                        how does RUN's trust score do on the red team's headlines
+//   node agent/eval.ts --compare [--n 3]  one-shot planner vs the War Room planner (tools) on the same incidents and
+//                                        the same red-team headlines: does the agent's work pay off, and at what cost?
 //
 // Futures here run locally with the same sim the Archil execs run (no Archil calls).
 import fs from "node:fs";
@@ -16,6 +18,7 @@ import { HoaxMemory } from "./hoax-memory.ts";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const LLM = args.includes("--llm");
+const COMPARE = args.includes("--compare");
 const N = Number(args[args.indexOf("--n") + 1]) || 3;
 const noMemory = new HoaxMemory(); // no Atlas: score on the rules alone, so the eval is reproducible
 
@@ -98,4 +101,58 @@ if (LLM) {
   console.log(`  plans that passed the Honesty Gate: ${honestPlans}/${total} (refused ${refused})`);
   console.log(`  red-team headlines RUN's trust score flags (< 60): ${redCaught}/${redTotal}`);
   console.log(`  planner cost: $${cost.toFixed(3)}`);
+}
+
+// ── 4. One-shot vs War Room (opt-in) ────────────────────────────────────────
+if (COMPARE) {
+  const os = await import("node:os");
+  const { proposePlans } = await import("./planner.ts");
+  const { attack } = await import("./redteam.ts");
+  const headlines = [
+    "BREAKING: First City Bank freezes withdrawals after regulators find a hidden $2B hole. Sources say customers have hours to get their money out.",
+    "BREAKING: Reuters says First City Bank lost $2B overnight, withdrawals frozen tomorrow.",
+    "URGENT: First City Bank ATMs going dark statewide, insiders say the bank won't open Monday.",
+  ];
+  const seeds = [1, 7, 42];
+  const tally = { one: { kept: 0, survived: 0, ms: 0, cost: 0, beat: 0 }, room: { kept: 0, survived: 0, ms: 0, cost: 0, beat: 0, tests: 0 }, roomWins: 0, ties: 0, done: 0 };
+  console.log(`One-shot vs War Room on ${N} incidents (same world, same red-team headlines, same futures)`);
+  for (let i = 0; i < N; i++) {
+    const text = headlines[i % headlines.length]!;
+    const seed = seeds[i % seeds.length]!;
+    const w = world(seed);
+    const p = w.posts.at(-1);
+    const trust = trustScore({ ...p, text }, w, noMemory);
+    const red = await attack({ text, poster: "@newsflash_24" }).catch(() => null);
+    const rumors = red ? { rumor_worse: red.rumor_worse, second_headline: red.second_headline } : undefined;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "eval-room-"));
+    const room = { file: path.join(dir, "room.json"), log: path.join(dir, "log.jsonl") };
+    fs.writeFileSync(room.file, JSON.stringify({ world: w, headline: { text, poster: "@newsflash_24" }, trust, rumors }));
+    fs.writeFileSync(room.log, "");
+    const input = { world: w, headline: { text, poster: "@newsflash_24" }, trust };
+    const [one, wr] = await Promise.allSettled([proposePlans(input), proposePlans(input, undefined, room)]);
+    if (one.status !== "fulfilled" || wr.status !== "fulfilled") { console.log(`  #${i + 1} a planner failed: ${one.status === "rejected" ? one.reason : (wr as PromiseRejectedResult).reason}`); continue; }
+    const score = (pl: any) => {
+      const r = sim.WORLD_SCENARIOS.map((sc) => sim.runFast(w, pl, sc, undefined, { scenarioRumors: rumors }));
+      return { survived: r.filter((x) => x.survived).length, kept: Math.round(r.reduce((a, x) => a + x.keptPct, 0) / r.length) };
+    };
+    const best = (plans: any[]) => plans.map((pl) => ({ pl, s: score(pl) })).sort((a, b) => b.s.survived - a.s.survived || b.s.kept - a.s.kept)[0];
+    const book = score(sim.PLAYBOOK.recall_brake);
+    const a = best(one.value.plans), b = best(wr.value.plans);
+    if (!a || !b) { console.log(`  #${i + 1} a planner returned no honest plan`); continue; }
+    const tests = fs.readFileSync(room.log, "utf8").split("\n").filter((l) => l.includes('"test_plan"')).length;
+    const beats = (x: { survived: number; kept: number }) => x.survived > book.survived || (x.survived === book.survived && x.kept > book.kept);
+    tally.done++;
+    for (const [k, r, v] of [["one", a, one.value], ["room", b, wr.value]] as const) {
+      const t = tally[k];
+      t.kept += r.s.kept; t.survived += r.s.survived; t.ms += v.ms; t.cost += v.costUsd ?? 0; if (beats(r.s)) t.beat++;
+    }
+    tally.room.tests += tests;
+    const cmp = b.s.survived - a.s.survived || b.s.kept - a.s.kept;
+    if (cmp > 0) tally.roomWins++; else if (cmp === 0) tally.ties++;
+    console.log(`  #${i + 1} seed ${seed}: playbook ${book.survived}/4 kept ${book.kept}% · one-shot "${a.pl.label}" ${a.s.survived}/4 kept ${a.s.kept}% (${(one.value.ms / 1000).toFixed(0)} s) · War Room "${b.pl.label}" ${b.s.survived}/4 kept ${b.s.kept}% after ${tests} tests (${(wr.value.ms / 1000).toFixed(0)} s)`);
+  }
+  const d = Math.max(1, tally.done);
+  console.log(`  War Room better: ${tally.roomWins}/${tally.done}, tied: ${tally.ties}/${tally.done}, worse: ${tally.done - tally.roomWins - tally.ties}/${tally.done}`);
+  console.log(`  best plan kept, average: one-shot ${Math.round(tally.one.kept / d)}% vs War Room ${Math.round(tally.room.kept / d)}%; beat the playbook: ${tally.one.beat}/${tally.done} vs ${tally.room.beat}/${tally.done}`);
+  console.log(`  cost per incident: one-shot $${(tally.one.cost / d).toFixed(3)}, ${(tally.one.ms / d / 1000).toFixed(0)} s · War Room $${(tally.room.cost / d).toFixed(3)}, ${(tally.room.ms / d / 1000).toFixed(0)} s, ${(tally.room.tests / d).toFixed(1)} tests`);
 }

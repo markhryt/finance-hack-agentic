@@ -151,6 +151,18 @@ Measured on Dec 13 with sonnet, 3 incidents (seeds 1, 7, 42), local sim:
 - The eval found two gate misses ("zero risk", and "$5,000,000" parsed as $5,000). Both are fixed: the gate now
   blocks 6 of 6 dishonest statements and lets 4 of 4 honest ones through.
 
+One-shot vs War Room (`node agent/eval.ts --compare --n 3`): same worlds, same red-team headlines, same futures.
+
+| | best plan kept (avg) | beat the playbook | time | cost per incident |
+|---|---|---|---|---|
+| One-shot planner | 95% | 3/3 | 8 s | $0.021 |
+| War Room (≈6 tests each) | 96% | 3/3 | 19 s | $0.059 |
+
+The War Room's plan was better in 3 of 3 incidents, by about 1 point of the bank each time. So the work does pay off,
+but only a little, because both already survive all four worlds and the sim leaves little room above that. The War
+Room's bigger value is that its rationale cites measured results instead of guesses, and that it adapts when the
+rules change: after rate rises were charged, it found the small-rise optimum by testing, not by being told.
+
 ## Findings worth knowing
 
 1. **The Claude depositors don't stampede.** In every live run, all three stayed, including Max (news only) and
